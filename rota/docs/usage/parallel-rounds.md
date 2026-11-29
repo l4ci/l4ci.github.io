@@ -134,6 +134,8 @@ Where it opens depends on where you ran it:
 started with `herdr --session rota-<dir> server`; your default herdr session is never driven.
 Under tmux and herdr, a spawn answers up to three startup dialogs (theme, trust, bypass). A tmux pane that stays stuck
 reports the dialog by name instead of a generic boot timeout.
+Tmux sessions and worker windows are addressed by exact name. A missing `w1` window
+will not send input to, read from or close `w10`; the same rule applies to session names.
 The agent comes from `orchestrator.harness` (`claude`, `codex`, `hermes` or `opencode`; see
 [orchestrator harnesses](/rota/docs/usage/orchestrator-harnesses/)). `rota orchestrate --dry-run`
 shows what would start.
@@ -258,6 +260,13 @@ The saved delivery records that confirmation was made by hand and when.
 Use this flag alone, without a body file
 or other dispatch flags. Definite Core rejections, including `invalid_params`,
 report not submitted and allow a normal retry without confirmation.
+
+A fresh Core send that fails while checking the terminal, program, screen or
+readiness also reports not submitted. A prior delivery receipt keeps its existing
+delivery classification. Orca reports not submitted for oversize briefs, invalid
+handles, missing saved branches, failed pre-send reads and input that is not ready.
+Dispatch keeps these recovery details when it exits with code 6.
+Failures after the native send begins keep their existing delivery classification.
 
 The orchestrator does not run that itself. To keep a round moving while the
 maintainer has not answered, give the issue to another slot:
@@ -436,6 +445,14 @@ A directory in an issue's `## Pointers` (`src/app/ui/`) matches every file below
 
 ## Assigning an issue
 
+`assign` applies the same holds as `candidates`, to the lead and every bundle member, and refuses
+as `not ready`: the `needs-human` and `on-hold` labels (`candidates` leaves such issues out),
+`needs-info`, and a deferred finding whose source PR is still open.
+
+`--accept-needs-human` overrides `needs-human`, `needs-info` and the open source PR for that one call.
+It leaves the labels as they are and does not release `on-hold`. To take a `needs-human` issue back
+for good, use `rota round transfer <issue> --to <slot>`, which also removes the label.
+
 ```sh
 rota round assign 59 --check-only             # readiness only; exit 1 when not ready
 rota round assign 59 --agent ben --settled-file settled.md --siblings 58,60,62 \
@@ -453,6 +470,11 @@ claims the item (`<agent>@<round>`), sets it in progress with a comment, cuts th
 branch `<agent>/<issue>-<slug>`, picks the account and dispatches a short signed brief: a
 pointer to the standing contract (`round.brief`, else `skills/references/worker-contract.md`), the
 issue to read and dispute, the item's `## Out of scope` section when it has one, the siblings and the settled answers from `--settled-file`.
+
+If tmux reports a missing socket while replacing a worker, rota refuses to start another
+session. The refusal names `TMUX_TMPDIR` and includes the socket path tmux tried. Check that
+the command uses the same `TMUX_TMPDIR` as the original server; a missing socket alone does
+not prove the old session stopped.
 
 `--settled-file <path|->` passes answers already settled by the maintainer verbatim under
 “Settled answers” and preserves them when a slot is re-briefed.
@@ -675,8 +697,9 @@ whether a watch is currently armed.
 
 With `rota hook install` the orchestrator is held to this. The Stop hook refuses to let a lease-holding
 orchestrator go idle while workers are active and no watch is running, and the prompt hook adds a
-one-line digest of the round (and a reminder when no watch is armed) to every message you send.
-Neither applies to a solo round, which has no panes to watch.
+one-line digest of the round to every message you send. It adds a reminder when no watch is armed
+and a slot or escalation needs one. A solo round has no panes to watch: the Stop hook does not hold
+it, and its digest appears only for a landing freeze or something waiting on you, without the reminder.
 
 ### Worker guard
 
@@ -816,6 +839,9 @@ Runs only under `autonomy.level: auto`; under `off` or `roundtrip` both verbs ex
    review list. Merge and assign-ahead check the same PR-head holds and train readiness.
    If the PR head cannot be read, the slot keeps its current issue and the tick reports
    the read failure in `needsYou`; it tries again on the next tick.
+   When assign-ahead is refused because of the item (not ready, claimed, an unknown model or harness
+   label, a `best-of:2` issue without two free slots), it offers the next ready item to the same slot.
+   A refusal about the slot, its account or the batch is not retried.
    A refused assign leaves the slot a plain merge target; a PR the queue does not
    hold after the assign is dropped from the tick and shows in `needsYou` as kind `assign-ahead`. Review items
    minted in the same tick go first, and count against the same cap. While every account is cooling
@@ -1066,6 +1092,11 @@ when set, and merges on a pass. After a PR lands (by `gate` or `train`) the outp
 names the issues and a read command for each (`rota item comment list <id> --kind learning`); fold them in at
 [`/rota-learn`](/rota/docs/usage/learning/#rota-learn). It never changes the verdict or the exit code.
 
+A verification command that exits successfully still passes when a background child keeps its
+output pipes open. Rota drains output for up to five seconds after the command exits, then returns
+the captured output and the command's exit code. Background children are killed on cancellation;
+normal completion does not kill them.
+
 A worker's PR body carries four sections besides the closing keyword: `## Approvals` (the channel of each
 decision it acted on), `## Rulings` (its own calls, each with a cost if wrong), `## Assumptions` (each
 question the issue left open that it answered from the code, `None` if there were none) and the
@@ -1114,7 +1145,7 @@ Playwright's list reporter (numbered `N) <title>` failures plus an `N failed` li
 `Tests  N failed` line) and `node --test` (TAP `not ok N - <name>` or spec `✖ <name>`, plus a `fail N` count).
 A command wrapped in `rota test lock --` is classified like the bare command.
 The retry runs sequentially in the same directory at the same clean tree. A pass stays green and
-adds `FLAKY <command>` with failing test names and rerun wall time to the result's notes and structured `data.flaky` entries; it costs no bounce. A second failure stays red. A train run again after a `FLAKY` pass, on the same base and heads, reuses that green result instead of verifying again. A failed flake-ledger write in a train is a warning, not exit 70.
+adds `FLAKY <command>` with failing test names and rerun wall time to the result's notes and structured `data.flaky` entries; it costs no bounce. A second failure stays red. A train run again after a `FLAKY` pass, on the same base and heads, reuses that green result instead of verifying again. A failed flake-ledger write leaves the verification verdict unchanged. Gates and trains report a `WARNING` note before or after landing; freeze recovery prints the warning on stderr and still clears the freeze when verification is green.
 Build, setup, panic, infrastructure (connection refused, `ECONNREFUSED`, a Playwright `Test timeout of`, a bundler build error), timeout, signal and unknown failures are not retried.
 The known-red exclusion ledger keeps its existing behavior and is checked before retrying.
 
@@ -1428,7 +1459,8 @@ in `<!-- rota:handoff <slot>@<round> -->`.
 - **transfer to a slot** checks the pushed branch out in the receiver's worktree and
   dispatches it with a brief that names the handoff; the in-progress label stays on. **To
   `human`** labels the issue `needs-human` (`issues.labels.needsHuman`), claims nothing and
-  dispatches nothing; `candidates` skips it until the human clears the label.
+  dispatches nothing; `candidates` skips it and `assign` refuses it until the human clears the label.
+  `transfer <issue> --to <slot>` takes it back and removes the label.
 - **reclaim** works on a slot that is `dead` or `stalled` (no commit, edit or state change for
   `round.stallMinutes`, default 30, `0` is off). A healthy slot needs `--force`; a live pane is
   killed first, and with no host to ask it is refused as `live agent`. It does not reassign.
