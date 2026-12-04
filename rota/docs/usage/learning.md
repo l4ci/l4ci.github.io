@@ -110,6 +110,8 @@ When `/rota-work` or `/rota-review` consumes a `confirmed` bullet and observes b
 
 Each demoted or kept entry is cleared from the queue as it is handled. Deferred entries stay, so the next session asks again.
 
+Renaming a topic, moving a bullet with `knowledge rename-topic --title`, or changing its title with `knowledge replace` carries pending contradictions to the new identity. The concern keeps blocking automatic promotion until you explicitly resolve it.
+
 ### Manual lifecycle flags
 
 Three explicit flags bypass the heuristic flow when you already know what you want:
@@ -119,6 +121,8 @@ Three explicit flags bypass the heuristic flow when you already know what you wa
 - `/rota-learn --amend <topic> "<title>"`: rewrites the body of one bullet while preserving its tier and hits. Use when you want sharper wording without resetting the validation history.
 
 All three operate on `(topic, title)` pairs. `rota knowledge tier get` and `tier set` match the title as `knowledge hit` does: case and surrounding space are ignored, and a title that names no bullet under the topic is refused (exit 3). The tier sidecar is the source of truth for the lifecycle state. `KNOWLEDGE.md` itself stays human-readable without tier annotations.
+
+Local hits are ordered with bullet edits. An accepted hit follows its bullet through a topic move or title change, and removing the bullet discards its hits; reusing that identity starts with no inherited hits. A manual tier override applies after older accepted hits, so a delayed hit cannot undo it. Hits naming an identity that has already changed are refused.
 
 ### Tier identity and legacy repair
 
