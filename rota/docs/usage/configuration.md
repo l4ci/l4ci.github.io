@@ -61,7 +61,7 @@ Most lists replace the entire value from lower layers. When `rota config set` wr
 
 `rota config check` and `rota config fill` count a required key as supplied when the project, local or global layer holds a non-null value for it. The global layer excludes project-owned keys. For example, `docs.path` set only in `config.local.json` satisfies the check, and fill leaves it there without adding a tracked default. When every required key is supplied and no migration or removal is pending, fill reports `changed: false` and leaves the project file unchanged.
 
-A `.rota/config.json` or `.rota/config.local.json` that does not parse, or holds JSON other than an object, makes every verb exit 5 and name the file. Only `config`, `migrate`, `init`, `setup`, `version`, `update`, `skills`, `hook`, `statusline` and `worker prompt-check` still run. `rota config set` refuses to overwrite such a file. A blank file reads as `{}`. A bad global config is skipped with a warning.
+A `.rota/config.json` or `.rota/config.local.json` that does not parse, or holds JSON other than an object, makes every verb exit 5 and name the file. Only `config`, `migrate`, `init`, `setup`, `version`, `update`, `skills`, `hook`, `statusline` and `worker prompt-check` still run. `rota config set` refuses to overwrite such a file, `rota config edit` refuses before it opens the screen, and removing a key (reset or inherit) fails without writing. A blank file reads as `{}`. A bad global config is skipped with a warning.
 
 ### Moving keys to their layer
 
@@ -436,7 +436,7 @@ A known-red or flaky test may be passed over by the merge gate and the merge tra
 [{"test": "TestFlaky", "owner": "dana", "receipt": "#378", "expires": "2026-11-01"}]
 ```
 
-- `test`: the top-level Go test name, as `go test` prints it on its `--- FAIL: <name>` line. Its subtests are covered by it.
+- `test`: the top-level Go test name, as `go test` prints it on its `--- FAIL: <name>` line. Its subtests are covered by it. A subtest name (one with `/`) is a malformed entry.
 - `owner`: who fixes it. `receipt`: the issue or PR tracking the fix. `expires`: `YYYY-MM-DD` (valid through the end of that day, UTC) or an RFC 3339 time. All four are required.
 
 `rota worker gate` and `rota worker train` read the file from the base before merging. A `test.full` or `test.e2e` command that fails still passes the verify when every test it names has an unexpired entry; the result lists them under `excluded`. A failing test with no entry fails as before, and so does a failure the output does not name (a build error, a panic, a timeout) or output that does not end in go test's own `FAIL` line (a later step of the same command failed). Once an entry expires the gate and the train fail with `verify-failed` and nothing lands, naming the test, owner and receipt, whether or not the test still fails: fix the test, or renew the entry in a reviewed commit. A malformed entry is exit 2. `rota test ledger check` reports expired and malformed entries without running anything. The ledger applies to the local run, not to `test.fullWhere ci`, where CI decides.
@@ -520,7 +520,7 @@ ROTA_SMOKE_SHARDS=6 bash test/gate.sh
 
 ## doctor.minFreeDiskPercent
 
-Free-disk threshold for `rota doctor`, as a percent of the volume holding the project. Integer 0-100, default `10`; `0` turns the check off. Below it doctor adds a `warn disk` line (the run still passes) whose hint names the rota leftovers that would give space back: leaked temp dirs and worktrees whose directory is gone. The same threshold gates a `warn go-cache-disk` line when the volume holding the Go build cache is that low; its hint is `go clean -cache`. A parallel round writes worktrees, builds and logs, and a full disk fails it midway.
+Free-disk threshold for `rota doctor`, as a percent of the volume holding the project. Integer 0-100, default `10`; `0` turns the check off. Below it doctor adds a `warn disk` line (the run still passes) whose hint names the rota leftovers that would give space back: leaked temp dirs (when the system temp dir is on that volume) and worktrees whose directory is gone. The same threshold gates a `warn go-cache-disk` line when the volume holding the Go build cache is that low; its hint is `go clean -cache`. A parallel round writes worktrees, builds and logs, and a full disk fails it midway.
 
 ```bash
 rota config set doctor.minFreeDiskPercent 5
@@ -635,10 +635,11 @@ In `change.*`, a trailing `/` marks a directory and acts like `/**`: `internal/g
 
 The gate saves nothing until `test.docs` or `test.small` is set: a tier with an empty list runs `test.full`. The docs tier sets review depth `none` by default, even under `ship.review: "full"`. `skills/**` is deliberately `full` in this repo: skills are embedded in the binary and read by tests, so a skill edit is code.
 
-Three things keep the full run:
+Four things keep the full run:
 
 - The `no-verify` refusal still reads `test.full`: a repo with only `test.docs` set is refused as before.
 - With `test.fullWhere: ci` the tier is recorded in the note but not applied; CI runs its own checks.
+- While a [landing freeze](/rota/docs/usage/parallel-rounds/#recover-a-frozen-base) binds the base, the designated repair runs `test.full` and `test.e2e`, because its pass clears the freeze.
 - When the base moved before the forge merge, the gate re-verifies the merge result (`VERIFY-AGAIN`) with `test.full` and `test.e2e`, whatever the tier.
 
 Review depth follows the tier: a `docs` diff resolves `none` even under `ship.review: "full"`, and never counts as scope drift. A `small` diff caps the base depth and scope drift at `light`. A label that decides the depth still wins, and a `Door: one-way` line and `ship.review.paths` globs still raise it.
@@ -728,7 +729,7 @@ Settings for `rota round` (parallel rounds; see [the rounds guide](/rota/docs/us
 | `round.brief` | `""` | Path of the standing worker contract the assignment pointer names. Empty means `skills/references/worker-contract.md` in the project checkout, else the installed `rota-orchestrate/references/worker-contract.md`. A `round.brief` that is missing under rota's skills cache (an update removed that version's tree) falls back to the current cache copy with a warning; one missing anywhere else refuses. |
 | `round.sharedPaths` | `[]` | Repo-relative globs the file-overlap readiness check ignores, for files every issue touches (a command registry, a contract doc). An entry matches a file it equals, a directory above it, or a glob where `**` is one level, like `*` (unlike `ship.mergeApprovalPaths`, where `**` is recursive): widening it would hide overlaps. |
 | `round.scopeOverlap` | `warn` | What a clash on declared scopes does to the overlap readiness check. Scopes come from an issue's `## Touches` section, else its `Subsystem:` field. `warn` lists the clash and keeps the item ready; `block` fails the check like a shared file. `--accept-overlap` skips both. |
-| `round.adoptPattern` | `""` | Glob over branch names, for work another tool starts (`codex/*`, `claude/*`; `*` stops at `/`). `rota round reconcile` reports a matching local or remote branch that no slot holds and that is not merged into the base as `unregistered-branch`. `--apply` adopts those whose name carries an issue number (`<agent>/<issue>-<slug>`, `issue-N` or `#N`) as an external slot, after the overlap check; a blocking overlap becomes a warning and the branch stays listed. The rest are listed with `needs --issue`. Empty turns the check off. |
+| `round.adoptPattern` | `""` | Glob over branch names, for work another tool starts (`codex/*`, `claude/*`; `*` stops at `/`, while a `**` segment or a trailing `/` spans any number of levels). `rota round reconcile` reports a matching local or remote branch that no slot holds and that is not merged into the base as `unregistered-branch`. `--apply` adopts those whose name carries an issue number (`<agent>/<issue>-<slug>`, `issue-N` or `#N`) as an external slot, after the overlap check; a blocking overlap becomes a warning and the branch stays listed. The rest are listed with `needs --issue`. Empty turns the check off. |
 | `round.stallMinutes` | `30` | Minutes without a commit, an uncommitted edit or a state change before `rota round reconcile` reports a slot that holds an issue and has a live agent as `stalled`. `0` turns the check off. A slot waiting on an escalation is never stalled; a dead agent is `dead`, not stalled. A relay whose `<rota-relay n="K" …>` opening line never renders is given up on after this many minutes, or after a fixed 30 when this is `0`. |
 | `round.maxBounces` | `3` | How often one item's PR may be sent back to its worker. Only `rota round bounce` and `rota round review-relay` count; the gate never counts or parks (a `stale` or `provenance-fail` verdict is bookkeeping the worker repairs). At the cap `rota round bounce` refuses with exit 4 and the review relay escalates once on the PR. The count is per item and resets on a gate pass. `0` turns the cap off. |
 | `round.copyTranscripts` | `false` | Copy a worker's session transcript to `<git-common-dir>/rota/transcripts/<session>.jsonl` when its issue ends. The ledger records the session id, transcript path and token totals either way; the session id comes from the worker's own harness (Claude statusline, Codex prompt hook), never from a scan of `~/.claude/projects` or `~/.codex/sessions`. Transcripts are large, so copying is off by default. |
@@ -1026,7 +1027,7 @@ Skills that use the base branch (`/rota-ship`, `/rota-review`, `/rota-work`) cal
 - **Type:** string
 - **Default:** `"origin"`
 
-The git remote round workers fetch from and push to. `rota worker done` checks the branch is pushed to it, `rota worker gate` and `rota worker train` compare branches against it, `rota ship pr` and `rota round park` push to it, and the assignment brief tells the worker its name (the contract says `<remote>`). Set it when `origin` is not the remote that holds the PRs, for example when `origin` has a second push URL that mirrors every branch. Round-side verbs (`round assign`, `transfer`, support cuts, stale-claim checks) read it too. The gate reports posted after `worker gate` and `worker train` use it as well: a PR whose repo has no such remote gets no report, and a branch with no local ref is read from `<remote>/<branch>`. Forge detection still reads `origin` unless `forge.provider` is set. The value must be a valid git remote name: `rota config set` refuses an empty one, one starting with `-` or one with whitespace or control characters (exit 4), and every verb that reads it refuses such a value instead of running git.
+The git remote round workers fetch from and push to. `rota worker done` checks the branch is pushed to it, `rota worker gate` and `rota worker train` compare branches against it, `rota ship pr` pushes to it, as do the `rota round` verbs that park a slot (such as `return`, `transfer` and `reclaim`), and the assignment brief tells the worker its name (the contract says `<remote>`). Set it when `origin` is not the remote that holds the PRs, for example when `origin` has a second push URL that mirrors every branch. Round-side verbs (`round assign`, `transfer`, support cuts, stale-claim checks) read it too. The gate reports posted after `worker gate` and `worker train` use it as well: a PR whose repo has no such remote gets no report, and a branch with no local ref is read from `<remote>/<branch>`. Forge detection still reads `origin` unless `forge.provider` is set. The value must be a valid git remote name: `rota config set` refuses an empty one, one starting with `-` or one with whitespace or control characters (exit 4), and every verb that reads it refuses such a value instead of running git.
 
 ```json
 { "git": { "remote": "upstream" } }
@@ -1092,6 +1093,8 @@ Outside a project, rota follows the XDG Base Directory spec. An `XDG_*` variable
 An older rota kept `projects.json` in the config dir. The first run after upgrading moves it to the state dir, preserves its file permissions and removes the old copy and lock; a registry already in the state dir wins.
 
 `rota init` and `rota setup` leave projects in temporary storage out of this registry: paths under `$TMPDIR`, `/tmp` or macOS's `/var/folders` (including `/private/var/folders`), after resolving symlinks. Init still seeds the project and prints `project not registered: temporary directory`. `rota projects cleanup` removes older temp entries as well as missing projects and projects that no longer hold `.rota/`; it lists each removed entry and leaves the project files alone. Temporary removals have a `(temporary)` column in text output; JSON rows add `reason: "temporary"` or `reason: "stale"`. When nothing is removed, text output says `noop: no stale or temporary projects`. Plain `rota projects` keeps listing existing entries until you remove them.
+
+If `projects.json` does not parse (a stray comma, say), `rota projects cleanup` and `rota projects remove` exit 5 naming the file and leave it as it is. `rota init` still seeds the project and warns that it could not register it. `rota projects` lists nothing until you fix or remove the file. A blank file counts as empty.
 
 ## rota.version (auto-managed)
 

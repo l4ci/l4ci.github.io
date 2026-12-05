@@ -676,7 +676,7 @@
      "you": "/rota-qa run web"
     },
     {
-     "agent": "Infra preflight: dev server on :3000 reachable.\nExecutable checks: 4 run, 4 met their pass criteria.\nAudit pass: no blockers.\nVerdict: PASS (recorded as a qa verdict; artifacts under .rota/qa-runs/<timestamp>/)\n"
+     "agent": "Infra preflight: dev server on :3000 reachable.\nExecutable checks: 4 run, 4 met their pass criteria.\nAudit pass: no P0 or P1 findings.\nVerdict: PASS (recorded as a qa verdict; artifacts under .rota/qa-runs/<timestamp>/)\n"
     }
    ]
   },
