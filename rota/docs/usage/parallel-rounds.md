@@ -728,18 +728,25 @@ it. For a worker it refuses (exit 2, one-line reason) the commands the worker co
   `git push origin main`. A push with no refspec (`git push`, `git push origin`) is refused when the
   current branch or its upstream is a base branch, or when it carries `--git-dir`; `--all` and
   `--branches` are refused, `--tags` alone passes. A new branch that still
-  tracks the base needs its name spelled out (`git push -u origin <branch>`). `push.default` and
-  remote push refspecs are not read. When the base cannot be resolved, only `main` and `master` are
+  tracks the base needs its name spelled out (`git push -u origin <branch>`). Such a push is also
+  refused when the configured `remote.<name>.push` targets a base branch, deletes a ref or is a
+  pattern, when the remote is in mirror mode, when `push.default` is `matching`, or when it runs under a `GIT_CONFIG*` variable or a
+  `-c`/`--config-env` pair that can redirect it (`push.*`, `include.*`, `remote.<name>.push` or
+  `.mirror`, `remote.pushDefault`, `branch.<name>.remote`, `.pushRemote` or `.merge`). Configured upstreams
+  (`branch.<name>.merge`) are checked for `push.default=upstream`, `tracking`, `simple` or unset even
+  when an absent or narrow fetch mapping prevents Git from reporting the upstream. When the base cannot be resolved, only `main` and `master` are
   guarded
 - a force-push (`--force`, `-f`, `--force-with-lease`, `+ref`) to any branch but the worker's own,
   `git push --delete`, `:ref`, `--mirror` and `--prune`; pushing the current branch, with or without
   `--force-with-lease`, is fine. A forced push, a push of `HEAD`, a push with no refspec or a `git branch` rewrite in a
   directory the guard cannot resolve (`~`, `$VAR`, `cd -`, `popd`, or a hook payload with an empty
-  working directory) is refused: use a literal path
+  working directory) is refused: use a literal path. A forced push, a push of `HEAD`
+  and a `git branch` rewrite are refused too under `--git-dir`, `--work-tree`, `GIT_DIR` or
+  `GIT_WORK_TREE`
 - `git reset --hard` outside the slot's own worktree
 - `git branch -D` and `-d -f`, and `git branch -f`, `--force`, `-m`, `-M`, `-C` or `-c -f` on a base branch or any
   branch but the worker's own (`git branch -f <own-branch> <sha>` is fine)
-- `gh api graphql` (also `/graphql` or `https://api.github.com/graphql`) with a `mergePullRequest` or `enablePullRequestAutoMerge` mutation, and `glab api graphql` with `mergeRequestAccept`; other queries pass. A query the guard cannot read (`-f query=@file`, `--input`, or a value from a variable or substitution) is refused
+- `gh api graphql` (also `/graphql` or `https://api.github.com/graphql`) with a `mergePullRequest`, `enablePullRequestAutoMerge` or `enqueuePullRequest` mutation, and `glab api graphql` with `mergeRequestAccept`; other queries pass. A query the guard cannot read (`-f query=@file`, `--input`, or a value from a variable or substitution) is refused
 - `git clean -f`
 - `git add -A`, `--all` and `.`
 
@@ -771,7 +778,10 @@ run time, so they are refused when the line mentions `git`, `gh`, `glab` or `tra
 `-c` script word counts: `cd "$(…)" && bash -c "go test ./..."` is fine, and the other substitutions are
 checked as commands.
 
-Limits: this is a guardrail against a mistaken agent, not a security boundary. It reads command lines, not
+Limits: this is a guardrail against a mistaken agent, not a security boundary. It does not expand variables: a
+plain variable as the script word (`x="git push -f origin main"; bash -c "$x"` or `eval "$x"`) is not judged, on
+purpose, because the guard cannot see the value and refusing every lone variable on a git line would block
+ordinary `bash -c "$cmd"` use. Only a command substitution in the script word is refused. It reads command lines, not
 programs: a script file that calls git, a program that builds the command from pieces
 (`python -c 'os.system("g"+"it push origin main")'`), or a binary that shells out is not seen. A harder stop
 belongs on the git or forge side (a pre-push hook, or branch protection that refuses base pushes from worker
@@ -1113,6 +1123,9 @@ when set, and merges on a pass. After a PR lands (by `gate` or `train`) the outp
 `HARVEST` line when a landed issue carries `learning` comments no `harvested` mark names yet. It
 names the issues and a read command for each (`rota item comment list <id> --kind learning`); fold them in at
 [`/rota-learn`](/rota/docs/usage/learning/#rota-learn). It never changes the verdict or the exit code.
+
+Interrupting the gate during local verification exits 130 without a `GATE-FAIL` verdict
+or a hint to send the slot back. Re-run the gate to finish verification.
 
 A verification command that exits successfully still passes when a background child keeps its
 output pipes open. Rota drains output for up to five seconds after the command exits, then returns
@@ -1483,6 +1496,9 @@ in `<!-- rota:handoff <slot>@<round> -->`.
   `human`** labels the issue `needs-human` (`issues.labels.needsHuman`), claims nothing and
   dispatches nothing; `candidates` skips it and `assign` refuses it until the human clears the label.
   `transfer <issue> --to <slot>` takes it back and removes the label.
+  If a queued PR transfer fails after checking out the branch but before binding the
+  receiver, rerun it to the same slot. A clean checkout of the queued branch resumes;
+  unrelated unmerged commits or uncommitted changes still refuse.
 - **reclaim** works on a slot that is `dead` or `stalled` (no commit, edit or state change for
   `round.stallMinutes`, default 30, `0` is off). A healthy slot needs `--force`; a live pane is
   killed first, and with no host to ask it is refused as `live agent`. It does not reassign.
