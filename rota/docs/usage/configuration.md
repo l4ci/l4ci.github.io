@@ -1,12 +1,12 @@
 ---
 layout: rota/doc
 title: "Configuration"
-description: "All settings live in .rota/config.json. Run rota config show to list every key with its value and source, rota config edit (or rota config --ui) to change…"
+description: "All settings live in .rota/config.json. Run rota config show to list every key with its value and source, rota config set to change one (positional…"
 permalink: /rota/docs/usage/configuration/
 source: docs/usage/configuration.md
 ---
 {% raw %}
-All settings live in [`.rota/config.json`](/rota/docs/reference/rota-folder/). Run `rota config show` to list every key with its value and source, `rota config edit` (or `rota config --ui`) to change keys on [a screen](#the-config-screen) (terminal only; also the Config entry of the bare-`rota` menu), and `rota config set <key> <value>` to change one from a script (positional arguments). `rota init` fills any missing required project key with its default (see [Scopes](#scopes-which-file-a-key-belongs-in)). Don't hand-edit the file. `rota config save-global` merges this project's `config.json` keys (not `config.local.json`; without `rota.version`, `git.baseBranch` and `umbrella.enabled`) into `config.json` in the rota config dir, keeping the global keys the project does not set (see [the global config dir](#the-global-config-dir)), beside `connections.json`. The global file is a runtime layer: values resolve as schema default < global < `.rota/config.json` < `.rota/config.local.json`, so a value set once applies to every project that does not set that key, and `rota config show` reports `global` as its source (a key the project overrides also carries the global value in `--json`, as `global`). `rota config show --global`, `set --global` and `edit --global` read and write the global file itself, from any directory and with no project; in your home directory (no `.rota/` there or above) they do so without `--global`, and `config set` says `global:` in its output. A project-owned key is refused there. Bare `rota` in your home directory is a launcher whose Config entry opens the global config. On the config screen, `g` switches a key between inheriting the global value and overriding it in this project. The project-owned keys (`rota.version`, `git.baseBranch`, `umbrella.enabled`) are never read from it. A missing file changes nothing; a corrupt one warns and is skipped (every write to it, `set --global`, `save-global` and setup's save offer included, refuses with exit 5 and leaves the file as it is), and `rota config fill` then writes no defaults (so they are not pinned over the repaired global) while `rota config check` names the corrupt global. `rota init` and `rota setup` do not copy global values into the new `config.json`; the project inherits them, and `rota setup` offers each as the question's default. Interactive `rota setup` ends by offering to save its answers there: all of them when no global file exists yet, later only those that differ from it, merged into the file. `--yes`, `--set` and runs without a terminal never ask; `rota setup --save-global` saves the same answers without asking.
+All settings live in [`.rota/config.json`](/rota/docs/reference/rota-folder/). Run `rota config show` to list every key with its value and source, `rota config set <key> <value>` to change one (positional arguments), and `rota config unset <key>` to remove one so it falls back to its default. `rota init` fills any missing required project key with its default (see [Scopes](#scopes-which-file-a-key-belongs-in)). Don't hand-edit the file. `rota config save-global` merges this project's `config.json` keys (not `config.local.json`; without `rota.version`, `git.baseBranch`, `umbrella.enabled` and `round.role`) into `config.json` in the rota config dir, keeping the global keys the project does not set (see [the global config dir](#the-global-config-dir)), beside `connections.json`. The global file is a runtime layer: values resolve as schema default < global < `.rota/config.json` < `.rota/config.local.json`, so a value set once applies to every project that does not set that key, and `rota config show` reports `global` as its source (a key the project overrides also carries the global value in `--json`, as `global`). `rota config show --global`, `set --global` and `unset --global` read and write the global file itself, from any directory and with no project; in your home directory (no `.rota/` there or above) they do so without `--global`, and `config set` says `global:` in its output. A project-owned key is refused there. `rota config unset <key>` drops a project override so the key inherits the global value again. The project-owned keys (`rota.version`, `git.baseBranch`, `umbrella.enabled`) and the local-only `round.role` are never read from it. Save-global and setup silently skip these keys; `set --global round.role` refuses and directs you to `.rota/config.local.json`. A missing file changes nothing; a corrupt one warns and is skipped (every write to it, `set --global`, `save-global` and setup's save offer included, refuses with exit 5 and leaves the file as it is), and `rota config fill` then writes no defaults (so they are not pinned over the repaired global) while `rota config check` names the corrupt global. `rota init` and `rota setup` do not copy global values into the new `config.json`; the project inherits them, and `rota setup` offers each as the question's default. Interactive `rota setup` ends by offering to save its answers there: all of them when no global file exists yet, later only those that differ from it, merged into the file. `--yes`, `--set` and runs without a terminal never ask; `rota setup --save-global` saves the same answers without asking.
 
 Allowed values and option labels of each key are in [Configuration options](/rota/docs/reference/config-options/). `config set` checks integer ranges before writing: for example, `round.slots 0` and `orchestrator.usageThreshold 500` are usage errors (exit 2). A refused value leaves the config unchanged.
 
@@ -53,15 +53,15 @@ Each key has a scope, which `rota config show` prints beside the source (`(sourc
 | `machine` | one developer's machine: accounts, dispatch, slots, worker commands, harnesses, tiers, models, ports, the orchestrator and limits keys | `.rota/config.local.json` (this machine only) | never |
 | `taste` | a working preference: isolation, merge strategy, autonomy, review, QA | `.rota/config.json`, as a deliberate team pin | never at the default |
 
-`rota config set` picks the file from the scope and says so: a machine key prints `local: <key> = <value> (.rota/config.local.json: a machine key, this machine only; ...)`. `--local` sends any key to `config.local.json`, `--global` to the global config, and `--project` to `.rota/config.json` (on a machine key it warns, after the write, that the tracked value shadows every developer's global config). `rota config show --local` lists `config.local.json`'s own values. On the config screen, Enter edits a machine key in `config.local.json`.
+`rota config set` picks the file from the scope and says so: a machine key prints `local: <key> = <value> (.rota/config.local.json: a machine key, this machine only; ...)`. `--local` sends any key to `config.local.json`, `--global` to the global config, and `--project` to `.rota/config.json` (on a machine key it warns, after the write, that the tracked value shadows every developer's global config). `rota config show --local` lists `config.local.json`'s own values.
 
 Most lists replace the entire value from lower layers. When `rota config set` writes a local list that masks a non-empty global list for the same key, it warns and names both files. The write still succeeds; the warning appears on stderr and in `warnings` with `--json`. Non-list keys and global lists that are empty or absent produce no masking warning. Neither do `round.accounts` and `review.accounts`, which merge by harness kind, or empty local lists on keys where empty means inherit the global value.
 
-`rota setup` writes a project answer to `.rota/config.json`, a machine answer to `config.local.json`, and a taste answer to `.rota/config.json` only when you typed or `--set` it and it differs from what the project would inherit. A suggestion you accept, such as `worktree` because `.worktrees/` exists, is not written, so `rota setup --yes` pins no taste key. `rota config check` warns, without failing, about a machine key in `.rota/config.json` and about a taste key pinned there at its default, and fails on a key the schema does not know. It also reports stored values with the wrong JSON type, naming the key, expected type and config layer, including values hidden by another layer. It leaves those values for you to correct with `rota config set`.
+`rota setup` writes a project answer to `.rota/config.json`, a machine answer to `config.local.json`, and a taste answer to `.rota/config.json` only when you typed or `--set` it and it differs from what the project would inherit. A suggestion you accept, such as `worktree` because `.worktrees/` exists, is not written, so `rota setup --yes` pins no taste key. `rota config check` warns, without failing, about a machine key in `.rota/config.json` and about a taste key pinned there at its default, and fails on a key the schema does not know. It also reports stored values with the wrong JSON type, naming the key, expected type and config layer, including values hidden by another layer. It leaves those values for you to correct with `rota config set`. Invalid `autonomy.level` values also name their supplying layer, even when a higher layer overrides them.
 
 `rota config check` and `rota config fill` count a required key as supplied when the project, local or global layer holds a non-null value for it. The global layer excludes project-owned keys. For example, `docs.path` set only in `config.local.json` satisfies the check, and fill leaves it there without adding a tracked default. When every required key is supplied and no migration or removal is pending, fill reports `changed: false` and leaves the project file unchanged.
 
-A `.rota/config.json` or `.rota/config.local.json` that does not parse, or holds JSON other than an object, makes every verb exit 5 and name the file. Only `config`, `migrate`, `init`, `setup`, `version`, `update`, `skills`, `hook`, `statusline` and `worker prompt-check` still run. `rota config set` refuses to overwrite such a file, `rota config edit` refuses before it opens the screen, and removing a key (reset or inherit) fails without writing. A blank file reads as `{}`. A bad global config is skipped with a warning.
+A `.rota/config.json` or `.rota/config.local.json` that does not parse, or holds JSON other than an object, makes every verb exit 5 and name the file. Only `config`, `migrate`, `init`, `setup`, `version`, `update`, `skills`, `hook`, `statusline` and `worker prompt-check` still run. `rota config set` refuses to overwrite such a file, and `rota config unset` fails without writing. A blank file reads as `{}`. A bad global config is skipped with a warning.
 
 ### Moving keys to their layer
 
@@ -126,7 +126,7 @@ Affects rounds only. `/rota-work` always runs in-process `Agent` workers that wr
 | `"tmux"` | One tmux window per worker. Needs a `tmux` binary and a working `claude` on `PATH`. |
 | `"herdr"` | One herdr tab per worker in the orchestrator's workspace; herdr reports each worker's state, notifies when one needs you, and rota titles each tab `<slot> · <task> · <state>`. The orchestrator must run inside a herdr pane. |
 | `"herdr-core"` | Independent Codex or Claude terminals in the launching Herdr App space, using its inherited Core socket. From a herdr mobile terminal, which has no space, workers join the one space that the project's live app terminals share; with none or several, assign refuses. No legacy `herdr` CLI/server is needed. See [Herdr App](/rota/docs/usage/parallel-rounds/#herdr-app-and-core). |
-| `"orca"` | One terminal per worker in its existing worktree. Explicit opt-in; needs `orca` on PATH and the Orca app running. Claude and Codex use their configured launch commands. |
+| `"orca"` | One terminal per worker in its existing worktree. Explicit opt-in; needs `orca` on PATH and the Orca app running. Claude and Codex use their configured launch commands. OpenCode requires herdr or tmux; Orca refuses it at preflight (exit 5), keeping the slot's existing session. |
 
 ```bash
 rota config set round.dispatch tmux
@@ -790,7 +790,7 @@ Fourteen keys moved out of `work.*` into `round.*` because only rounds read them
 
 `rota migrate config` shows what it would change and writes nothing. `rota migrate config --apply` moves each old name to its new name in both `.rota/config.json` and `.rota/config.local.json`, with the value unchanged. If an old name and its new name are both set to different values, it refuses with exit 4 and writes nothing. Resolve that pair by hand with `rota config set`, then run it again. `rota config fill` and `rota init` run the same migration. The same verb then runs the accounts step from [Folding the account keys](#folding-the-account-keys) and the scope step from [Moving keys to their layer](#moving-keys-to-their-layer).
 
-While a config still holds an old name, these verbs exit 4 with `blockedBy: config migration` and list the old keys: `rota round ...`, `rota worker ...`, `rota doctor`, `rota orchestrate`, `rota keepalive`, `rota layout`, `rota limit` and bare `rota`. Other verbs only print a warning. `rota config check` lists an old name as `unknown`.
+While a config still holds an old name, these verbs exit 4 with `blockedBy: config migration` and list the old keys: `rota round ...`, `rota worker ...`, `rota doctor`, `rota orchestrate`, `rota keepalive`, `rota layout` and `rota limit`. Other verbs only print a warning. `rota config check` lists an old name as `unknown`.
 
 ```bash
 rota migrate config
@@ -892,7 +892,7 @@ rota config set map.staleCommits 100
 
 ## map.softcap_subsystems: cap the project map
 
-Subsystems the map may name before `rota decisions check --cap` and `/rota-refactor --map` nudge you to merge or retire stale entries. Default `20`. `rota config set` takes an integer of 1 or more.
+Subsystems the map may name before `rota map stats --cap` and `/rota-refactor --map` nudge you to merge or retire stale entries. Default `20`. `rota config set` takes an integer of 1 or more.
 
 ```bash
 rota config set map.softcap_subsystems 30
@@ -1158,25 +1158,6 @@ Fixed constants (no longer configurable; a leftover value is ignored):
 | `limits.maxResumes` | 3 |
 | `issues.retryWaitSeconds` | 60 |
 | `issues.bulkPaceMs` | 1000 |
-
-## The config screen
-
-`rota config edit`, `rota config --ui`, `rota config show --ui` and the Config entry of the bare-`rota` menu open the same screen. It needs a terminal that can take raw mode: off a terminal, with `--json` or under `TERM=dumb`, the verb refuses and points at `rota config set <key> <value>`. There is no line-prompt fallback.
-
-Keys sit under their section (`orchestrator`, `work`, `ship`, `round`, ...). Each row reads `key  value  [source]`, where the source is `default`, `project` (`.rota/config.json`) or `local` (`.rota/config.local.json`). A value that differs from the schema default is highlighted, and the group header counts how many do. The pane on the right shows the key's description, type, default, current value, where it is set and, for enum keys, the choices.
-
-| Key | Does |
-| --- | --- |
-| `↑` `↓` / `j` `k` | move; `PgUp` `PgDn` scroll the detail pane |
-| `Enter` | on a key, edit it; on a header, fold or unfold the group (also `←` `→`) |
-| `l` | edit the key and write it to `config.local.json` instead of `config.json` |
-| `r` | reset the key to its default: drops the `config.local.json` entry and sets (a required key) or removes (any other) the `config.json` entry |
-| `/` | filter the rows by any part of the row; `Enter` ends typing, `Esc` clears |
-| `q` / `Esc` | back (`Esc` clears a filter first) |
-
-On this and every other screen, keys read the same however the terminal splits their bytes. To tell `Esc` from the start of an arrow or page key, rota waits 50 ms after it. If the terminal gives rota no read timeout, `Esc` acts at once, and a key sequence split right after its first byte is read as separate keys.
-
-While editing, a boolean is a toggle (`Space`), a key with choices is a picker (`←` `→`), and any other key is a text field. `Enter` saves and `Esc` cancels. The text is checked as `rota config set` checks it: JSON when it parses, else a string, and a project-relative path key such as `release.versionFile` refuses a path outside the project. The value must match the key's declared JSON type, so a number key refuses text and a list key requires a JSON list. `ship.review` also accepts its documented boolean and object forms. Every save is written at once, through the code behind `config set`, so leaving the screen never loses or half-applies a change. A key set in `config.local.json` still wins on this machine after a project edit; the screen says so.
 
 ## The global config dir
 

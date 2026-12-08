@@ -100,16 +100,7 @@ hooks and run the orchestrator under `rota keepalive run`:
 rota orchestrate
 ```
 
-Bare `rota` in a terminal opens a palette with Orchestrate preselected, so `rota` then Enter does the
-same. Arrow keys or `j`/`k` move, a digit runs that entry, typing filters by name, `Esc` clears the
-filter or quits, and `q` or Ctrl-C quits. The other entries are round status, a View toggle, doctor, skills update,
-projects and config. Round status, doctor, projects and config open their screen inside the palette, and `q` or `Esc`
-returns to the list. Skills update prints its output, then any key returns. The View toggle switches a herdr round
-between split and tabs ([layout](#layout)). Its label marks the layout in force, and it is hidden under tmux or when no
-round is running. Outside an initialized
-project Setup is preselected and the project entries are hidden. A pipe, `--json` or any argument skips the
-palette, so scripts and agents see no extra output. `NO_COLOR` and `TERM=dumb` are honored; a dumb
-terminal gets a numbered `choice:` prompt.
+Bare `rota` does not launch anything: it exits 2 with `missing command`. Use `rota orchestrate` to start the session and `rota setup` in a directory without `.rota/`.
 
 That runs `rota doctor`, stops if a check fails, then opens an orchestrator session that has already
 started `/rota-orchestrate`. Nothing is typed into a pane. The session runs under
@@ -160,7 +151,8 @@ to report readiness. If Codex's "Folder access" dialog appears first, accept the
 default "Trust and continue" in the worker terminal, then retry the assign with
 the same request id. Rota leaves that dialog untouched. It applies to the
 repository root, once per project. Codex keeps the default account unless
-configured otherwise.
+configured otherwise. If the dialog remains open at the boot timeout, the error
+names it and includes these recovery instructions.
 Claude workers need Claude Code's folder trust once per slot worktree. The dialog
 defaults to "No, exit", so pressing Enter straight away quits the worker. Select
 "Yes, I trust this folder" with Down, then Enter, or run `hc keys <terminal> down`
@@ -358,34 +350,6 @@ they run, then `done` or `error` (a refused or failing gate is `error`; `test/ga
 terminals and not under `--json`, so piped and JSON output are unchanged. Terminals that do not
 know the sequence ignore it.
 
-## The status screen
-
-`rota round status --ui` (also Round status in the palette) is a read-only overview of the round, so you can watch it
-without keeping the issue tracker open. It opens at once on the slots in the registry, then loads the host, tracker and
-quota in the background; keys, scrolling and `q` work while a read is slow, and leaving the screen cancels it. It
-refreshes about every five seconds, one read at a time. The header says `loading…` until the first read finishes, then
-`updated HH:MM:SS`, plus `refreshing…` while a pass runs. A pass that fails keeps the last good rows and their
-time, and shows `refresh failed` beneath them.
-
-One table groups the issues:
-
-| Group | What is in it |
-|---|---|
-| Active | an issue a slot holds and is still working, idle or unavailable |
-| PR review | a PR ready for you: its worker reported done and the PR is open, or the worker moved on (`moved on`). Merged and closed PRs leave |
-| Support queue | issues offered to the support machine (`round.support` set): `waiting` until it claims one, `active` with its claim, `unknown` when the claim could not be read. Remote workers and models are `unknown`, never guessed from the local roster |
-| Upcoming | the candidates, `ready` or `blocked` with the reason in the detail pane |
-
-Above the table, `workers N known` counts this machine's slots (working, in review, idle, parked, unavailable) and the
-`support:` line counts the queue. Remote workers are not counted. Columns are issue, title, worker, status,
-harness/model and PR. Selection is the cyan `›` of the main menu, and the status text carries the state in green, yellow
-or red; every state has a text label, so `NO_COLOR` loses nothing.
-
-Issue and PR cells are separate terminal hyperlinks: use your terminal's usual Ctrl/Cmd-click. Without hyperlink
-support, `i` opens the selected issue and `p` its PR in the browser, and the detail pane shows both full URLs. GitHub and
-GitLab (including nested groups and self-hosted) work the same. The screen never assigns, edits issues, changes
-workers or reconciles; opening a link changes nothing in the round.
-
 ## Starting a round
 
 `rota round start` takes the orchestrator lease, provisions the roster slots and lists the
@@ -481,7 +445,9 @@ issue to read and dispute, the item's `## Out of scope` section when it has one,
 If tmux reports a missing socket while replacing a worker, rota refuses to start another
 session. The refusal names `TMUX_TMPDIR` and includes the socket path tmux tried. Check that
 the command uses the same `TMUX_TMPDIR` as the original server; a missing socket alone does
-not prove the old session stopped.
+not prove the old session stopped. While monitoring a worker, socket connection failures
+(including permission errors) likewise read as `unverifiable:pane-unreadable`. They do
+not prove the worker exited.
 
 `--settled-file <path|->` passes answers already settled by the maintainer verbatim under
 “Settled answers” and preserves them when a slot is re-briefed.
@@ -664,8 +630,11 @@ While filling, the tick reports one non-actionable line per base, such as
 Changed holding notices use a base/count/maximum key, including across watch restarts;
 elapsed minutes alone produce no new notice. Current observed age remains visible in explicit
 tick output (`fillStatus` in JSON), `round status` and watch heartbeat output. A holding notice
-alone does not wake the armed watch; completed merges and new attention items still do. With review disabled, readiness age uses the worker done time. A ready record with
-no usable done time goes straight to the gate. Persisted gate holds keep failed heads out of
+alone does not wake the armed watch; completed merges and new attention items still do. When a PR
+has no review at its current head, readiness uses that branch's resolved review depth. A docs-only
+PR can therefore be ready at depth `none` even when the project default is `full`. A failed depth
+read leaves it awaiting review. At depth `none`, readiness age uses the worker done time; a ready
+record with no usable done time goes straight to the gate. Persisted gate holds keep failed heads out of
 both tick and nudge readiness; PR state refusals still reach the gate for cleanup.
 
 The autopilot checks the required review verdicts at a done PR's head before
@@ -758,6 +727,12 @@ stdin (`bash <<<'…'`, `bash -`, `bash /dev/stdin`, `bash /dev/fd/3`, `source /
 refspec that is not a literal (`git push origin $B`, a substitution, `~`, or a glob such as `refs/heads/*`). `busybox` and `toybox` are read as the applet they run (`busybox sh -c '…'` is a shell). It also follows a changed directory or git dir:
 `env -C`, `sudo -D`, `pushd` (including `-n` and stack rotation) and `GIT_DIR=`. A `pushd` option it
 does not model is refused. `@` counts as `HEAD` in push refspecs.
+
+ANSI-C words (`$'...'`) without backslashes are read literally. Backslashes in these words are
+not decoded: the guard refuses the line even without a literal program name, because the escapes
+could hide one. This also applies when another parse error occurs before the escaped word;
+the refusal reports the first unreadable construct and asks for the plain command. Locale-quoted
+words (`$"..."`) use double-quote rules without the dollar, so `$"git"` reaches the git checks.
 
 Install it in `project` or `user` scope (`rota hook install --scope project`): a worker's worktree does
 not read the untracked `.claude/settings.local.json`. `install` warns when the guard sits only there, and
@@ -940,6 +915,8 @@ whose worker is busy, blocked or has uncommitted files is never taken.
   Transfer uses the same precedence and launch checks as `round assign`: flags override
   issue labels, which otherwise apply to the target slot. These flags require a slot target;
   using either with `--to human` is a usage error (exit 2).
+  A malformed `--model` or unknown `--kind` is also exit 2, with the same flag
+  message as assign, before transfer reads the lease, registry or issue tracker.
   Count it first with
   `rota round bounce <issue> --head <sha>`: it exits 4 once the item is at `round.maxBounces`, and
   `rota round status` shows each slot's count. At the cap, never bounce it again: audit the issue's acceptance criteria first (is each one
@@ -959,6 +936,8 @@ A worker that printed `ROTA-DONE` keeps its PR open for review. When a reviewer 
 
 - `round.reviewLoop: manual` (the default): `rota round watch` wakes you with a `review/<slot>` change and `rota round tick` lists a `review` item. You run `rota round review-relay <slot>`.
 - `round.reviewLoop: auto`: `round watch` and `round tick` run it themselves, and a tick lists it as `did review-relay`.
+
+Known PR heads count once until the count resets, including a return to an earlier head. Short and full SHAs match case-insensitively when the short form has at least 7 characters. This rule applies with or without `round.support`; a bounce with no known head always counts. The cap is checked before deduplication.
 
 `review-relay` counts one bounce on the item (the same counter as `round bounce`), sends the comments to the worker as a signed `REVIEW` relay and marks the slot `busy`. The worker checks each comment against the code, fixes what holds, pushes, answers on the PR with `rota worker reply`, and prints `ROTA-DONE` again. At `round.freshAt` (default 2) the relay is a transfer instead: the branch moves to a free slot at the same tier with a brief of the findings still open in the last review and the review link, so the second attempt does not inherit a context that already holds the wrong model. With no free slot it relays in place and says so. At `round.maxBounces` nothing is relayed: the slot stays `done`, rota escalates once on the PR, and under `auto` the tick does not merge it. Hand the item to a stronger worker or to the human, as in [Bounce it](#prs-in-review). The merge stays yours: the loop never gates or merges. Under `manual` the tick only lists the review item and merges as before; under `auto` it skips the merge for a slot it relayed or could not relay. The same text is written to the slot's durable inbox first: the pane copy can cross a worker's `ROTA-DONE`, so `rota worker inbox <slot>` shows the worker what it missed and `rota worker done` refuses while that mail is unread or its request remains pending.
 
@@ -1361,7 +1340,7 @@ In practice:
 
 While the maintainer reviews one integration branch, the next batch can be verified on top of it: `rota worker train 51 52 --base main --integration b --onto a` builds `integration/r<round>-b` on the tip of the open `integration/r<round>-a`, and its PR targets that branch instead of `main`. `--base` stays the base `a` integrates into. The members keep their PRs on `main`.
 
-The stacked branch cannot land while `a` is open: `rota worker gate` refuses it (`stale`) and names `a`. It refuses the same way when `a` was closed without landing. When `a` lands, rota retargets the stacked PR to `main`, merges `main` into the stacked branch and pushes it (`STACK-RETARGET`). If that merge left the tree as the train verified it, the verify stands and the landing skips a second one. If it changed the tree, the gate verifies again (`INTEGRATION-REVERIFY`). When a step fails, the landing of `a` still stands and says `pending`; gating the stacked PR repeats the move.
+The stacked branch cannot land while `a` is open: `rota worker gate` refuses it (`stale`) and names `a`. It refuses the same way when `a` was closed without landing. When `a` lands, rota retargets the stacked PR to `main`, merges `main` into the stacked branch and pushes it (`STACK-RETARGET`). If that merge left the tree as the train verified it, the verify stands and the landing skips a second one. If it changed the tree, the gate verifies again (`INTEGRATION-REVERIFY`). When a step fails, the landing of `a` still stands and says `pending`; gating the stacked PR repeats the move. This includes a failed PR body update: rota reports the error and keeps the stack record until the body names the new base, so the next gate retries it.
 
 #### Renew reference files
 
@@ -1624,10 +1603,6 @@ not a token count, and it includes whatever other slots on the same account did 
 Codex slots and accounts with no meter reading show `n/a`: unknown is never printed as 0.
 On a herdr or tmux round the done reading is taken when the pane reports done (`rota worker done`,
 `worker poll` or `round wait`); under solo it is taken by `rota round report`.
-`rota round status --ui` shows the quota each slot's account has lost since the slot's latest
-assign in a `burn` column: the headroom the assign recorded minus the meter now.
-It reads the meters once per refresh for all accounts, and shows `n/a` for codex slots and accounts
-with no reading, or when headroom rose because the quota window reset.
 
 ## Two machines: main and support
 

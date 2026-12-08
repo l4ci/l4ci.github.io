@@ -22,8 +22,7 @@ rota knowledge query "Auth & Sessions"
 Verbs are not skills: skills are the `/rota-*` slash commands (see [skills](/rota/docs/skills/)); these are the `rota` binary's own verbs. Where to find the common ones:
 
 - **Start and set up.** [`rota init`](#rota-init) scaffolds `.rota/`; `rota setup` (same section) adds the config walkthrough. [`rota config`](#rota-config) reads and changes settings. [`rota skills`](#rota-skills) writes and refreshes the skills. [`rota update`](#rota-update) checks for a newer release. [`rota migrate`](#rota-migrate) moves the backlog or milestones.
-- **Bare `rota`.** In a terminal it opens a palette. Enter on the preselected entry runs `rota setup` in a directory without `.rota/` and launches the orchestrator in an initialized project. Outside a terminal it prints usage. See [`rota orchestrate`](#rota-orchestrate).
-- **`--ui`.** Opens a verb's terminal screen instead of printing its result: `rota config --ui`, `rota projects --ui`, `rota round status --ui` (refreshes every 5 s), and read-only views for `rota doctor`, `rota worker account list`, `rota backlog list`, `rota knowledge stats` and `rota decisions stats`. Terminal only; refused with `--json`. Plain output never changes.
+- **Bare `rota`.** It prints `missing command` with a hint to run `rota --help` and exits 2, in a terminal and out of one. Use [`rota orchestrate`](#rota-orchestrate) to launch the orchestrator and `rota setup` to set a project up.
 - **Start and finish a work cycle.** [`rota work start`](#rota-work) does the guard, branch, status entry and claim that open `/rota-work`; [`rota ship finish`](#rota-ship) does the status, item and nudge bookkeeping that closes `/rota-ship`. Round workers and umbrella projects use the step-by-step skill path instead.
 - **Run a round.** [`rota orchestrate`](#rota-orchestrate) starts the orchestrator. [`rota round`](#rota-round) takes the lease, assigns issues, waits, summarizes cost (`round summary`) and winds down. [`rota worker`](#rota-worker) holds the slot registry and the merge gate (`rota worker gate <PR>` gates any open PR by number).
 - **Keep a round healthy.** [`rota doctor`](#rota-doctor) preflights the machine. [`rota reap`](#rota-reap) removes leftovers. [`rota layout`](#rota-layout) folds panes into a split view or back into tabs. [`rota keepalive`](#rota-keepalive), [`rota limit`](#rota-limit), [`rota hook`](#rota-hook) and [`rota statusline`](#rota-statusline) cover unattended rounds. [`rota verdict`](#rota-verdict) records review and QA verdicts.
@@ -84,11 +83,11 @@ exit codes and repo scope: [verb contract](https://github.com/l4ci/rota/blob/mai
 | Usage | What it does |
 |---|---|
 | `rota config show [<key>]` | effective value and source of config keys |
-| `rota config edit` | change keys interactively (needs a terminal) |
 | `rota config set <key> <value>` | set one key in .rota/config.json |
+| `rota config unset <key>` | remove one key so it reads as its default again |
 | `rota config check` | compare .rota/config.json with the schema |
 | `rota config fill` | write the schema default for every missing key |
-| `rota config show\|set\|edit --global` | the same verbs on the machine-wide global config; no project needed |
+| `rota config show\|set\|unset\|edit --global` | the same verbs on the machine-wide global config; no project needed |
 | `rota config save-global` | merge `.rota/config.json` into the machine-wide global config |
 
 ## `rota repo`
@@ -386,7 +385,7 @@ errors. Document stat or removal errors from `plan rm`, `design rm` and
 |---|---|
 | `rota orchestrate [--dry-run]` | launch the orchestrator: an agent under `rota keepalive run` that starts `/rota-orchestrate`; `--dry-run` runs `rota doctor` and prints what would start |
 
-Bare `rota` with no verb does the same in an initialized project and runs `rota setup` in a directory that is not one. In your home directory (with no `.rota/` there or above) it is a launcher instead: Projects is the default entry, Setup is hidden, and Config opens the global config. The agent comes from `orchestrator.harness`.
+The agent comes from `orchestrator.harness`.
 
 ## `rota skills`
 
@@ -420,7 +419,7 @@ The orchestrator's verbs for a [parallel round](/rota/docs/usage/parallel-rounds
 | `rota round wait [<slot>…] [--timeout <seconds>] [--settle <seconds>] [--lines <n>]` | block until a worker needs attention; adds an `assign before you gate` line (`assignNudge`) for a done slot with a ready candidate and a `nudge train` line (`trainNudge`) when two or more reviewed PRs wait on one base (conflicting pairs get a `nudge train-conflict` line and are left out of the named train) |
 | `rota round watch [--heartbeat <seconds>] [--poll <seconds>] [--forge-poll <seconds>] [--settle <seconds>] [--lines <n>] [--autopilot [--base <branch>] [--holder-pid <n>]]` | background watch: exit on a slot, PR or escalation change, or at a heartbeat, with the same nudges as `round wait`; `--autopilot` runs a tick on every wake; an autopilot watch exits when `round.roster` changes, so a new roster takes effect on the next arm |
 | `rota round tick [--observe] [--base <branch>] [--holder-pid <n>]` | one autopilot pass: repair safe drift, merge finished PRs behind the gate, assign ready items (`autonomy.level: auto` only; exit 4 otherwise). `--observe` lists what the pass would do without doing it, under any level. A round already stopped by `round wind-down` (or without a lease) when the pass starts is refused; a stop that lands mid-pass halts the later phases, keeps the state of the work already done and exits 0 with `stopped: true` and `stoppedReason`, so the merges it made are reported |
-| `rota round status [--ui]` | list the round's slots with host, PR and drift; `--ui` opens the read-only overview screen, see [the status screen](/rota/docs/usage/parallel-rounds/#the-status-screen); a bundled slot shows as `1559 (+#1563, +#1564)` |
+| `rota round status` | list the round's slots with host, PR and drift, plus the support queue when configured; a bundled slot shows as `1559 (+#1563, +#1564)` |
 | `rota round summary [--round <n>]` | the round's issues, slots and accounts: wall time, lead times, red-train rate, bounces per merged PR, flake recoveries and quota share |
 | `rota round reconcile [--apply]` | report drift between registry, host, git and forge; `--apply` repairs the safe kinds, including parking slots whose PR merged |
 | `rota round report <slot> --state <done\|blocked\|idle\|dead\|limited> [--evidence <text>] [--pr <url\|number> \| --issues <#a,#b>] [--attempt <id>]` | record a solo worker's result: state and PR (or, for a review item, the issues it filed); `--pr` takes a number, `#N` or a URL (not `!N`, so narrower than a [PR reference](#pr-references)); exit 4 on a stale `--attempt` |
@@ -647,7 +646,6 @@ A gated verb refuses with exit 4 (`blockedBy: "manual gate"`) at every autonomy 
 | `rota projects` | list the projects registered on this machine; `rota init` registers, a missing path is marked, not pruned |
 | `rota projects cleanup` | delete temporary entries and entries whose directory is gone or has no `.rota/`; mark temporary removals in text and include a JSON `reason`; no preview |
 | `rota projects remove <dir>` | drop one registry entry; the directory stays |
-| `rota projects --ui` | terminal screen over the registry: status, last round, lease; open, cleanup, remove, add |
 | `rota connect add <name> --kind jira\|linear [--site <url>] [--user <u>] [--deployment cloud\|datacenter] --token-stdin` | add or `--replace` a machine-wide tracker connection and store its token in the keychain, else a 0600 file; reports which. `--site` is required for jira; linear defaults to `https://api.linear.app` |
 | `rota connect list` | connections with the store holding each secret (`keychain`, `file`, `none`) and whether `ROTA_<NAME>_TOKEN` overrides it; never the secret |
 | `rota connect test <name>` | one authenticated read through the connection; exit 1 on an unknown name, no secret or a failed read; exit 5 when this build has no test read for the connection's kind yet |
