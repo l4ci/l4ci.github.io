@@ -394,6 +394,8 @@ Candidates carry four checks:
   `Subsystem:` field clash on `subsystem:<name>`. By default a scope clash only warns and the item
   stays ready; `round.scopeOverlap: block` makes it fail like a shared file. `--accept-overlap` skips
   both. `assign` copies the issue's `## Touches` into the worker brief after `## Out of scope`.
+  Entries that resemble brief sentinels are withheld, with a count and a notice to read the issue;
+  they still participate in overlap checks.
 
 Every candidate has one of four scope sources, shown as `scopeSource` in `rota round candidates --json`:
 
@@ -441,6 +443,11 @@ claims the item (`<agent>@<round>`), sets it in progress with a comment, cuts th
 branch `<agent>/<issue>-<slug>`, picks the account and dispatches a short signed brief: a
 pointer to the standing contract (`round.brief`, else `skills/references/worker-contract.md`), the
 issue to read and dispute, the item's `## Out of scope` section when it has one, the siblings and the settled answers from `--settled-file`.
+
+If a herdr or tmux dispatch reports that the brief was never submitted, retry
+the dispatch. When the brief remains on the prompt, including a collapsed paste
+chip, the retry presses Enter without pasting another copy. Herdr also requires
+the agent to be idle before submitting the pending brief.
 
 If tmux reports a missing socket while replacing a worker, rota refuses to start another
 session. The refusal names `TMUX_TMPDIR` and includes the socket path tmux tried. Check that
@@ -505,7 +512,11 @@ The autopilot skips that refusal and continues to the next candidate.
   best, a fresh slot takes the one holding the fewest slots, then the `round.harnesses` order, so one
   tick does not send every slot to one account. `--kind` or a `harness:` label leaves that harness's
   accounts; `--model` or a `model:` label the harness whose `round.tiers` names the model. With no
-  usable account `assign` is refused with `blockedBy: quota`, naming the restriction. The output and
+  usable account `assign` is refused with `blockedBy: quota`, naming the restriction. For harnesses
+  without a usage meter, an unexpired logged limit counts as cooling even when the quota read is
+  unavailable. When every allowed account is cooling, `assign` and `round switch` without
+  `--account` name the earliest reset, and the tick reports the round as capped. An account with
+  a login problem still reports `no login` when it also has a logged limit. The output and
   `--json` `placement` name the account, its harness and headroom, and whether the slot kept or moved.
   A usage pick writes no label, so the next assign balances again. The change reaches the next
   dispatch only, never a running session. With `round.harnesses` unset and no `round.accounts`
@@ -546,6 +557,8 @@ The autopilot skips that refusal and continues to the next candidate.
   same number. A resumed assign keeps the slot's number.
 
 ## Waiting on workers
+
+Pane reads include retained scrollback on tmux and herdr, so a DONE line can still be found after it leaves the visible screen. Core joins token continuations using its terminal width; its plain-text API cannot prove every soft wrap. Orca supplies only the screen. A missing sentinel on a limited capture remains unproven completion.
 
 `rota round wait [<slot>...] [--timeout <s>]` blocks until a worker needs attention and prints
 the slot and its state as JSON, so the orchestrator never polls in its own context. It
@@ -740,9 +753,26 @@ refused when the remaining words would be guarded arguments to `push`, `reset`,
 `xargs` can supply arguments the guard cannot read, from stdin or an argument file.
 It refuses git calls with a missing, expanded or guarded subcommand, even when the
 visible arguments alone are safe. Replacement text from `-I` also counts as hidden
-input. A program name built from hidden input or an expansion under `xargs` is
+input, even when it looks like a git option. For example,
+`xargs -I - git - origin +topic:topic` is refused.
+A program name built from hidden input or an expansion under `xargs` is
 refused, as are xargs options the guard cannot read. Literal read-only calls such as
 `xargs git status --short` and `xargs -I{} git diff -- {}` pass.
+The same walk carries hidden words into `gh`, `glab` and `rota tracker call`.
+A group or operation it cannot read (`gh pr "$ACT" 12`, `glab "$GROUP" merge`)
+is refused, as is a missing operation supplied by a wrapper (`echo merge | xargs gh pr`).
+API methods, write endpoints and query fields must be readable too. A REST read with
+no body fields may use a variable in its single endpoint. A hidden word before a
+later endpoint is refused because it may select the method. A hidden option value
+(such as `-H "$H"` or `--jq "$Q"`) is also refused when the endpoint is hidden or
+names a merge route. Literal non-merge reads still accept these values. Preview
+flags (`-p` and `--preview`) consume their value. Supplying API arguments
+through a wrapper is refused because those arguments can select a merge. Known read operations such as
+`xargs gh pr view` pass when only their data arguments are hidden. An expanded program
+name is also checked against literal forge merge operations (`$CLI pr merge 12`).
+Joined directory options (`env -C/dir`, `sudo -D/dir`) are read too. When corrected
+wrapper parsing would remove an old refusal, the guard keeps that refusal and its reason.
+
 Count, delimiter and file values may be separate expanded words (`-P $(nproc)`),
 and long options may use `--max-procs=$(nproc)`. Replacement strings must be literal.
 
@@ -753,6 +783,9 @@ plain command:
   so every call in its command takes hidden input, as under `xargs`. It also refuses an
   input that names git (`parallel ::: 'git push …'`), commands read from stdin, and
   options it cannot read, such as `--rpl`. `parallel git log -1 -- {} ::: a.go` passes.
+  Replacement text that looks like a git option is hidden input too:
+  `parallel -i- git - origin +topic:topic ::: push` is refused, as are the
+  separate-word `-i -` and `--replace -` forms.
 - `find -exec`, `-execdir`, `-ok` and `-okdir` put the found path where `{}` stands, so a
   command with `{}` takes hidden input. `-execdir` and `-okdir` run in a directory the
   guard does not know. `find . -name '*.go' -exec gofmt -l {} +` passes.
@@ -808,10 +841,27 @@ reads like `$X -f bar`, and `git $(echo push --force origin topic) --short` like
 `git $(echo status) --short`. Aliases already in the repo or user config (from an earlier
 `git config alias.p push`) are not read. It reads command lines, not
 programs: a script file that calls git, a program that builds the command from pieces
-(`python -c 'os.system("g"+"it push origin main")'`), or a binary that shells out is not seen. A harder stop
-belongs on the git or forge side (a pre-push hook, or branch protection that refuses base pushes from worker
-credentials). Codex
-workers have no guard (`doctor` warns when Codex tiers are set); a Codex guard is a separate piece of work.
+(`python -c 'os.system("g"+"it push origin main")'`), or a binary that shells out is not seen.
+
+Every worker worktree also has a git pre-push hook, for Claude, Codex and OpenCode alike.
+It receives the actual refs and object IDs from git, refuses updates to base branches, and
+allows a non-fast-forward update or deletion only on the slot's registered branch. Normal
+pushes to the worker's branch pass. Assignment, transfer and worktree rebuilding retain this
+hook through a worktree-local `core.hooksPath` and `extensions.worktreeConfig`; main and other
+worktrees keep their own hooks. The project's existing pre-push hook runs afterward with the
+same arguments and input, including hooks managed through a project `core.hooksPath`. Other
+project hooks remain linked through, including standard hooks added after slot creation.
+Existing standalone worker clones also keep their own hook configuration; a plain
+subdirectory inside another checkout is refused. The text guard stays as an early refusal and rejects
+`git push --no-verify` and changes to `core.hooksPath` without adding new shell parsing rules.
+
+The pre-push hook is the push stop for every harness, including pushes made by scripts or
+binaries. It does not cover forge API writes or `gh pr merge`; those keep the text guard's
+forge merge rule. Codex and OpenCode have no text command guard, so those operations remain
+outside their local guardrail. Hooks can be bypassed by deliberately changing configuration
+or using `--no-verify`; forge branch protection supplies the credential boundary. Projects
+with a shared `core.worktree` or `core.bare=true` must move those settings to the main
+worktree config before rota can enable worktree-local hooks.
 
 ## Layout
 
@@ -824,6 +874,9 @@ rota layout split     # the desktop view: workers join the orchestrator's tab
 rota layout tabs      # the mobile view (the default): one tab per worker
 rota layout           # which one each project is in: split, tabs or mixed
 ```
+
+The report treats an unreadable or corrupt worker registry as empty and continues with the other
+projects. `split` and `tabs` refuse that registry before moving its panes.
 
 The choice is remembered for the round: after `rota layout split`, every worker `round assign`,
 `round transfer` or a re-dispatch spawns joins the grid instead of getting a tab, until
@@ -1203,6 +1256,13 @@ they match, that is the pass. When the base moved between the last check and the
 with `data.changed` true, and you fix forward with a new PR. With `test.fullWhere` set to `ci`, CI
 checks the merge result first and nothing lands when it fails.
 
+After landing, the gate's pass text, JSON `sha` and posted report identify the PR's
+landed commit, even if another push has advanced the base. When the forge provides
+no merge commit for a fast-forward or rebase merge, the verified PR head is used.
+Each landed train member's report identifies its own landed commit. A failed
+post-landing verification names the local `HEAD` it checked, which can include
+later pushes to the base.
+
 For local verification, the gate and train retry a configured command once when its output
 identifies assertion failures. Recognised runners: `go test` (`--- FAIL: <test>` followed by a final `FAIL` summary),
 Playwright's list reporter (numbered `N) <title>` failures plus an `N failed` line), Vitest (` FAIL  <file> > <name>` plus a
@@ -1235,6 +1295,10 @@ then adds what the repo shows: runs per Playwright project and spec from `playwr
 module, helpers declared in more than one test file, `package.json` test scripts that no `test.fast`,
 `test.full` or `test.e2e` command references, and README counts that disagree with `--list`. It runs
 no suite and changes no test. A report with no missing evidence records an audit checkpoint.
+
+A ledger line whose `detail` is present but is not a JSON object makes the ledger evidence
+unavailable, including when `detail` is `null`. A missing `detail` is allowed; a verification
+event without measurements is reported as a malformed event.
 
 Two opt-in thresholds (0, the default, disables each) make `/rota-work` and `/rota-orchestrate`
 suggest a maintenance round in their reconcile step: `test.audit.maxFullGateSeconds` (the latest
@@ -1695,8 +1759,11 @@ roster slot on `park/<agent>` and releases the claims, then releases the lease. 
 the base is reported as `retained` and left alone (`holds-work`, exit 4) and the lease is kept; the other slots are
 parked anyway, so fix the slot and run it again. If the tracker cannot be opened while a slot
 records a claim, wind-down parks nothing, keeps the lease and the claim ids and exits 5: fix the
-tracker config and run it again. It deletes no branch and clears no label: the
-`drift` count says what `rota round reconcile` and `rota reap` still have to do. After a round, run
+tracker config and run it again. Each parked slot gives back its lead and bundle members:
+claims are released, workflow state labels are cleared and item clocks stop. A best-of sibling
+that still holds a claim keeps the shared issue's state. A tracker write failure keeps the lease
+and restores recorded claims and in-progress state for a retry. Branches stay; the `drift` count says
+what `rota round reconcile` and `rota reap` still have to do. After a round, run
 `rota reap` ([doctor and reap](/rota/docs/usage/doctor-and-reap/)).
 
 The orchestrator then runs `/rota-pause` to record the next slate, open maintainer questions and anything not merged, and the maintainer continues in a fresh session, which reads the note through `rota round start --consume-handoff`.

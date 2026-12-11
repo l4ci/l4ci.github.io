@@ -97,7 +97,7 @@ How rota uses Jira:
 - **Claims.** A claim is a plain comment, `Claimed by <claim id>`. The earliest one wins by the time Jira recorded it (then by comment id), never by the claimer's clock, and a release deletes that claimer's comment.
 - **Status.** Close and reopen pick the workflow transition by status category (to do, in progress, done), never by status name, so translated or renamed statuses work. A workflow with no transition into the wanted category fails with a hint. A not-planned close also adds the `not-planned` label.
 - **Labels and milestones.** Labels are Jira labels, created on first use; a label with a space is refused. Milestones are project versions (`fixVersions`); closing a milestone releases its version.
-- **Closing PRs.** A PR counts as closing a Jira issue when its head branch or title names the key; `rota worker gate` refuses one that names neither. Jira closes nothing on a merge by itself, so `rota worker gate` moves the issue to a done status after the merge and comments with the PR, unless the issue is labelled `partial-slice`. `rota ship pr --items` writes no `Closes` line for a key and warns when neither branch nor title names it. A PR merged any other way (`rota ship pr-merge`, the forge UI) leaves the issue open: run `rota issues close PROJ-123 --commit <sha>`, or let Jira's GitHub or GitLab integration transition it.
+- **Closing PRs.** A PR counts as closing a Jira issue when its head branch or title names the key; `rota worker gate` refuses one that names neither. Jira closes nothing on a merge by itself, so `rota worker gate` moves the issue to a done status after the merge and comments with the PR, unless the issue is labelled `partial-slice` and the gate runs without `--final-slice`. `rota ship pr --items` writes no `Closes` line for a key and warns when neither branch nor title names it. A PR merged any other way (`rota ship pr-merge`, the forge UI) leaves the issue open: run `rota issues close PROJ-123 --commit <sha>`, or let Jira's GitHub or GitLab integration transition it.
 - **Rate limits.** A 429 waits its `Retry-After` (up to two minutes) and retries, at most three times. A 5xx is retried only for reads and other idempotent calls, never for a create or a comment.
 
 Out of scope: Jira Service Management, boards and sprints.
@@ -124,7 +124,7 @@ How rota uses Linear:
 - **Status.** Close and reopen pick the team's workflow state by type, never by name: close moves the issue to a `completed` state, a not-planned close to a `canceled` one, and reopen to an `unstarted` state (else a `started` one).
 - **Labels.** Labels are workspace labels or the team's own, matched without case; a missing one is created on the team. Another team's label is never used. Removing labels skips names that do not exist and refreshes the label list at most once for the whole removal; a failed label read is returned as an error.
 - **Milestones.** None: Linear projects and cycles are not rota milestones, and the milestone verbs fail on a Linear source. `rota migrate issues` reports each milestone it skips.
-- **Closing PRs.** A PR counts as closing a Linear issue when its head branch or title names the identifier. rota does not rely on Linear's GitHub or GitLab integration: `rota worker gate` moves the issue to a completed state after the merge and comments with the PR, unless the issue is labelled `partial-slice`. `rota ship pr --items` writes no `Closes` line for a key and warns when neither branch nor title names it. A PR merged any other way leaves the issue open (unless the integration closes it): run `rota issues close ENG-42 --commit <sha>`.
+- **Closing PRs.** A PR counts as closing a Linear issue when its head branch or title names the identifier. rota does not rely on Linear's GitHub or GitLab integration: `rota worker gate` moves the issue to a completed state after the merge and comments with the PR, unless the issue is labelled `partial-slice` and the gate runs without `--final-slice`. `rota ship pr --items` writes no `Closes` line for a key and warns when neither branch nor title names it. A PR merged any other way leaves the issue open (unless the integration closes it): run `rota issues close ENG-42 --commit <sha>`.
 - **Rate limits and errors.** Linear answers some failures with HTTP 200 and a GraphQL `errors` list; rota reads those like HTTP errors (a rate limit is exit 6, a bad key or an unknown team is exit 5). Reads are retried on a 5xx, writes never are.
 
 Out of scope: Linear projects and cycles as milestones, and OAuth (personal API keys only).
@@ -152,7 +152,7 @@ How rota uses It's a Plan:
 - **Labels.** Labels are project labels, created on first use. Adding labels uses the API's bulk route, which only adds, so two writers adding at once keep both. Removing a label has to send the issue's whole label set (the API offers no compare-and-swap): rota reads the issue, writes the reduced set, re-reads, and writes once more if another writer overwrote it. A label another writer adds in the moment between rota's read and its write can still be lost.
 - **Reading.** `backlog list` reads the project board and the archive, which have no limit, so a project with more than 500 issues is read whole. The board includes descriptions and is read once per command.
 - **Milestones.** None: It's a Plan initiatives are not rota milestones, and the milestone verbs fail on this source. `rota migrate issues` reports each milestone it skips.
-- **Closing PRs.** A PR counts as closing an issue when its head branch or title names the key. rota does not rely on It's a Plan's own forge webhook, which is optional: `rota worker gate` moves the issue to a completed column after the merge and comments with the PR, unless the issue is labelled `partial-slice` or is already closed. `rota ship pr --items` writes no `Closes` line for a key and warns when neither branch nor title names it. A PR merged any other way leaves the issue open (unless the webhook closes it): run `rota issues close MKT-42 --commit <sha>`.
+- **Closing PRs.** A PR counts as closing an issue when its head branch or title names the key. rota does not rely on It's a Plan's own forge webhook, which is optional: `rota worker gate` moves the issue to a completed column after the merge and comments with the PR, unless the issue is labelled `partial-slice` and the gate runs without `--final-slice`, or is already closed. `rota ship pr --items` writes no `Closes` line for a key and warns when neither branch nor title names it. A PR merged any other way leaves the issue open (unless the webhook closes it): run `rota issues close MKT-42 --commit <sha>`.
 - **Rate limits.** A 429 waits its `Retry-After` and retries; a 5xx is retried for reads and other idempotent calls only, never for creating an issue or a comment.
 
 To move an existing file backlog onto It's a Plan, set `issues.source`, the connection and the project first, then run `rota migrate issues --apply` (see [Migrating a file backlog](#migrating-a-file-backlog)): It's a Plan is no forge, so the run cannot find the project from the `origin` remote. Going back is `rota config set issues.source file`; issues already created stay in It's a Plan and the files keep the history.
@@ -165,8 +165,38 @@ An ID is the type letter plus the issue number: `#42` is `F42`, `B42` or `T42`. 
 
 - **Labels** carry type (`type:bug`), priority (`p0`..) and, for features, size (`size:Major`).
 - **Body** holds the description and a fields block (`Related`, `Repos`, `Subsystem`, ...). The milestone is the native tracker milestone, not a body field; a `Milestone` line in the block is only a read fallback. `item create --milestone` and `item field set --name milestone` refuse an unknown milestone ID with exit 3 (not found); `rota milestone list` shows the known ones.
+- **Field updates** strip control and format characters from values and collapse whitespace to single spaces in both file and issue mode. File mode accepts comma-separated milestone IDs and normalizes the separator to comma-space. Issue mode takes one ID because the tracker holds one milestone. Every ID must be valid and name an existing milestone. Detail pointers remain file-only.
+- **Body edits** refuse closed items, including whole-body replacements used by `rota plan pass`. Detail rewrites trim leading and trailing LF newlines in both file and issue mode; internal blank lines and spaces are kept. File rewrites still require an existing detail file and hold its lock, while issue rewrites keep the fields block.
 - **Notes** are marker comments on the issue, edited in place: `proof`, `design`, `plan`, `acceptance`. Read them with `rota item note show <ID> --kind design`, `rota design show`, `rota plan show`.
 - **Comments** record `question`, `answer`, `decision` and `feedback`. Decisions are binding for later sessions.
+
+### Plan keys and creation
+
+Every plan verb resolves a key by its storage owner. The same rule applies to
+`plan add`, `plan show`, `plan put` and `plan rm`:
+
+| Plan | Files | Tracker notes |
+| --- | --- | --- |
+| Item | The full milestone and item key, such as `M01-B07` | The item alone; `M01-B07`, `M02-B07` and `B07` name the same plan |
+| Slice | The full milestone and slice key, such as `M01-S02` | The same full key, on the milestone tracking issue |
+
+File item plans require a milestone and zero-padded units when added. Tracker
+item plans also accept bare references such as `'#7'` and `PROJ-123`; a supplied
+milestone does not select another plan or validate membership. Adding an existing
+plan refuses with exit 4. Thus a second file plan under another milestone is
+distinct, while a second note plan on the same item is refused.
+
+An explicit `--design` must name an existing design in either backend. Files link
+to `.rota/designs/<ID>.md`; notes link to `note:<ID>:design` for the item named by
+the flag, including when that item differs from the plan's item.
+
+Slice creation locks the milestone while choosing and storing a unit, including
+explicit slice keys. Tracker creation uses a local lock shared by linked Git
+worktrees. Separate clones and other machines do not share that lock; the tracker
+provides no atomic create-if-absent operation.
+
+`plan list` reads item and slice files. With tracker notes it lists slice plans
+only and emits a warning; item plans remain on their individual issues.
 
 Jira and Linear keep note markers outside the text people see. If saving that
 state fails, rota removes a newly posted comment or restores an edited comment's
@@ -204,7 +234,9 @@ In a [round](/rota/docs/usage/parallel-rounds/), `rota worker gate` also wants t
 
 A `done` close refuses while any explicit `AC-n` criterion lacks a current `plan pass` mark backed by PASS proof. The refusal lists the unmet criteria. To close with known gaps, pass `--unmet-reason "<why>"`; the close comment records both the gaps and your reason. `--no-proof` only bypasses the proof-row requirement. The merge gate checks acceptance before merging a PR that closes an item, including a merge into a milestone branch.
 
-`rota item complete <ID> --reason handed-off|blocked|dropped` closes without a merge: `dropped` and `handed-off` close as not planned; `blocked` keeps the issue open with the `blocked` label.
+`rota item complete` and `rota ship pr-merge` read proof and acceptance from one trusted-note snapshot per item. Once `ship pr-merge` lands the PR, it closes items using the checks that passed before the merge; a later note edit does not make that close fail. It still refreshes issue state and labels. An item that was already closed before the checks and reopened during landing must pass its first completion check before rota closes it again.
+
+`rota item complete <ID> --reason handed-off|blocked|dropped` closes without a merge: `dropped` and `handed-off` close as not planned; `blocked` keeps the issue open with the `blocked` label. The file backend refuses `blocked`: it never closes an item as blocked.
 
 ## Milestones and release
 
