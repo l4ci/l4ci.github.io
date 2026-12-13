@@ -191,9 +191,15 @@ to `.rota/designs/<ID>.md`; notes link to `note:<ID>:design` for the item named 
 the flag, including when that item differs from the plan's item.
 
 Slice creation locks the milestone while choosing and storing a unit, including
-explicit slice keys. Tracker creation uses a local lock shared by linked Git
-worktrees. Separate clones and other machines do not share that lock; the tracker
-provides no atomic create-if-absent operation.
+explicit slice keys. Slice replacement and removal use that same lock. Item-plan
+and design creation, replacement, removal and callback updates share a lock per
+note, including aliases for the same item. Each mutation refreshes its reads
+after acquiring the lock, so overlapping multipart replacements store a complete
+caller value.
+
+These local locks are shared by linked Git worktrees. Separate clones, other
+machines and manual tracker edits do not share them; the tracker provides no
+atomic create-if-absent operation.
 
 `plan list` reads item and slice files. With tracker notes it lists slice plans
 only and emits a warning; item plans remain on their individual issues.
@@ -233,6 +239,8 @@ Overlapping `rota proof record` runs on the same item preserve both rows. Each a
 In a [round](/rota/docs/usage/parallel-rounds/), `rota worker gate` also wants the PR body to carry `Closes #N` (or `Fixes #N`) for the slot's issue. Without it the merge would leave the issue open and claimed, so the gate refuses (exit 4, `blockedBy: closes`). A PR that lands only part of an issue says `Refs #N` and the issue carries the `partial-slice` label, which exempts it.
 
 A `done` close refuses while any explicit `AC-n` criterion lacks a current `plan pass` mark backed by PASS proof. The refusal lists the unmet criteria. To close with known gaps, pass `--unmet-reason "<why>"`; the close comment records both the gaps and your reason. `--no-proof` only bypasses the proof-row requirement. The merge gate checks acceptance before merging a PR that closes an item, including a merge into a milestone branch.
+
+Checkbox examples inside backtick or tilde code fences in `## Acceptance` stay literal. They receive no criterion numbers, their IDs do not affect numbering or coverage, and they cannot block completion. Numbering preserves the example text, including any explicit IDs.
 
 `rota item complete` and `rota ship pr-merge` read proof and acceptance from one trusted-note snapshot per item. Once `ship pr-merge` lands the PR, it closes items using the checks that passed before the merge; a later note edit does not make that close fail. It still refreshes issue state and labels. An item that was already closed before the checks and reopened during landing must pass its first completion check before rota closes it again.
 

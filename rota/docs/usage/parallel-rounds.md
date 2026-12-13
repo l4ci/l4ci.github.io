@@ -406,12 +406,17 @@ Every candidate has one of four scope sources, shown as `scopeSource` in `rota r
 
 `candidates`, `assign`, `transfer` and `adopt` compare inferred entries like declared ones, but a clash that involves an inferred entry on either side only warns, even under `round.scopeOverlap: block`. The overlap detail says `inferred scopes`, and the JSON overlap carries `inferred: true`. A shared file path still blocks as before.
 
+Committed renames contribute both the old and new paths, in local slot changes and queued
+branch fallbacks as well as open PR file lists. A candidate naming the old path still clashes.
 The slot's local changes include individual untracked files, even inside a new directory.
 If a candidate names one of those files, the overlap check refuses it. Paths with spaces or
 non-ASCII characters are matched by their actual names, including when filtering `round.sharedPaths`.
 
+A staged rename that is not committed yet counts only its new path, so a candidate naming the
+old path does not clash until the rename is committed.
+
 The overlap check cannot see files an issue will create, paths nobody wrote down, two issues editing
-the same function, generated files every issue touches (list those in `round.sharedPaths`), renames,
+the same function, generated files every issue touches (list those in `round.sharedPaths`),
 or another machine's round. Read two issues' bodies before you run them side by side.
 
 A directory in an issue's `## Pointers` (`src/app/ui/`) matches every file below it, so it overlaps almost any other issue. That clash only warns, never refuses, and so does an identical directory both issues list: assign proceeds unless an exact file or glob is shared. A refusal names only the exact clashing files. The overlap detail says `from directory src/app/ui/: warning only; name exact files in the pointers`, and the JSON overlap lists the directories under `dirs`. Name the files in the issue, or add a file every issue mentions in a footer to `round.sharedPaths`.
@@ -467,9 +472,13 @@ touches before implementing. A missing or empty DECISIONS.md adds no text. The a
 context so re-briefing, resuming and transfer keep the same entries even if DECISIONS.md later changes.
 Workers escalate a conflict between the issue and a binding decision before implementing.
 
-Concurrent assignments reserve the slot under the registry lock. If another manual assign or
-autopilot tick has taken the slot since planning, the later assign exits 4 with
-`blockedBy: "slot busy"` and releases its claim without changing the winner's binding.
+Assignments and transfers reserve the slot under the same registry lock. If another assign,
+transfer or autopilot tick has taken the slot since planning, the later caller exits 4 with
+`blockedBy: "slot busy"` without changing the winner's binding, checkout or session.
+An assignment releases its losing claim; a transfer leaves the sender's claim in place.
+When queuing completed work first, both callers compare the slot's task and claim again
+under the registry lock after parking. If either changed, queuing refuses as `slot busy`
+without freeing the new owner or writing a stale queue record.
 The autopilot skips that refusal and continues to the next candidate.
 
 - **Milestone base.** An issue tagged to an active milestone is cut from `origin/milestone/<id>`
@@ -1309,6 +1318,13 @@ in the PR body, and stored refs and the pixel tolerance stay untouched.
 
 After `test.full` and `test.e2e` pass, the gate runs the `## Try it` steps of the slot's issue on the merged tree, in order, stopping at the first failure. A step fails on a non-zero exit or a missing `expect:` substring (`verify-failed`, nothing lands). The steps run only when the issue's author and last editor have write access on the forge (a file issue source runs unchecked); otherwise the gate notes `BEHAVIOUR-SKIP` and continues. The transcript goes to `.rota/qa-runs/behaviour/` and a `behaviour` verdict is recorded. `--check-only` and `--no-verify` skip the run.
 
+Headings inside backtick or tilde code fences are literal examples: they do not select or end item
+sections, satisfy template headings, or direct section updates. Within an actual `## Try it`
+section, fenced commands and `expect:` lines are examples too and do not run. The parser keeps
+the original issue line numbers for actual steps. Longer fences need a closing fence of at least
+the same length and marker; an unclosed fence makes the remaining lines literal. Section reads
+still return the raw contents, including fenced examples.
+
 A branch that is only behind the base is merged as is when the merge is clean, even when both sides
 changed a file: the `STALE-MERGE` note names the shared files (`round.sharedPaths` aside) and the gate
 verifies the merged tree. Only a conflict sends it back as `stale`. A `stale` or `provenance-fail` refusal is not a bounce: it is
@@ -1380,6 +1396,8 @@ it. A member that conflicts with the base plus the ones before it is `merge-fail
 One merge approval covers the whole train. Bounces are not counted.
 
 To find the members that can go together before a train refuses, run `rota worker train <members> --base <branch> --plan`. It runs no tests and pushes nothing. It lists the member pairs that conflict, names the largest conflict-free subset in merge order, lists the rest as order-blocked with the member each conflicts with, and prints the `rota worker train ... --order ...` line that lands that subset. It exits 0 with or without conflicts.
+
+The preview asks Git about every pair, including members whose changed paths do not match exactly: adding a file `a` conflicts with adding `a/b`. A reported conflict can therefore have no shared paths. The preview checks pairs only; it does not detect interactions that require three or more members together.
 
 To stop a train that is running or still queued, run `rota worker train cancel --request-id <id>`.
 The id is the `requestId` the train printed (pass your own with `--request-id` to know it up front),
@@ -1867,9 +1885,10 @@ without that evidence do not prevent adoption; unreadable history is warned and 
 A failed verification after a landing freezes the landing queue. `rota round status`
 and the prompt digest show the frozen base, SHA and failed checks. Gate, train and
 assign refuse unrelated work until recovery. Name the repair with
-`rota round freeze --repair-issue 123` (or `--repair-issue B07` on the file backend,
-or `--repair-pr 456` for an existing PR),
-then assign and gate it normally. A verified repair landing clears the freeze. The
+`rota round freeze --repair-issue 123` (or `--repair-issue PROJ-123` for Jira/Linear,
+`--repair-issue B07` on the file backend, or `--repair-pr 456` for an existing PR),
+then assign and gate it normally. Tracker keys match regardless of letter case.
+A verified repair landing clears the freeze. The
 repair runs `test.full` and `test.e2e` even when its change tier would pick
 `test.docs` or `test.small`.
 After repairing outside the round, update your base checkout and run
