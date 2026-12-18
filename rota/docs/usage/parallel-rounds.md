@@ -236,9 +236,11 @@ composer marker; a placeholder belonging to another harness remains draft
 text. Unknown layouts refuse dispatch; clear the draft or resolve the
 unsupported rendering before retrying. Retry the same message to reconcile its
 saved signed payload. An uncertain send is retained as unknown and never
-pasted again automatically. Inspect the original worker's screen first. If the
-maintainer confirms that nothing was typed, clear that unknown delivery
-without sending input:
+pasted again automatically. Dispatch reports `delivery: unknown` with exit 5
+and a `herdr-core read <address>` command to inspect the original worker's
+screen. Retrying the identical dispatch safely checks the saved receipt without
+pasting another copy. If the maintainer confirms that nothing was typed, clear
+that unknown delivery without sending input:
 
 ```bash
 rota worker dispatch ben --confirm-not-submitted
@@ -259,6 +261,25 @@ The saved delivery records that confirmation was made by hand and when.
 Use this flag alone, without a body file
 or other dispatch flags. Definite Core rejections, including `invalid_params`,
 report not submitted and allow a normal retry without confirmation.
+
+A busy Claude worker can consume a relay during its current turn, and its echo
+may leave the bounded capture before the next dispatch. Without reliable echo
+or turn evidence, the saved delivery stays `submitted` and blocks the next relay.
+`--confirm-not-submitted` refuses this state and names `--confirm-delivered`.
+Inspect the original terminal screen and confirm that the worker acted on the
+message, then acknowledge that delivery:
+
+```bash
+rota worker dispatch ben --confirm-delivered
+```
+
+This flag sends no input. It saves the original delivery identity and payload
+with a timestamped manual confirmation audit, clears the pending delivery and
+lets you send the next relay. The terminal, signing key, relay history and
+sequence remain intact. It confirms pickup only; the worker's work stays pending.
+Use the flag alone. It refuses unknown deliveries, unreadable screens and replaced
+programs. A submitted delivery without evidence or this explicit confirmation
+remains blocked; retrying the original message alone may still report `submitted`.
 
 A fresh Core send that fails while checking the terminal, program, screen or
 readiness also reports not submitted. A prior delivery receipt keeps its existing
@@ -282,7 +303,11 @@ These client receipts do not promise formal exactly-once delivery
 against arbitrary concurrent human edits. Ownership records and delivery receipts
 live under `$XDG_STATE_HOME/rota/herdr-core` (default
 `~/.local/state/rota/herdr-core`); retain them through recovery so cleanup can
-verify the original terminal incarnation and observed processes.
+verify the original terminal incarnation and observed processes. Before closing a
+worker terminal, cleanup also discovers descendants of retained live processes
+whose start identities still match, even after the original root exits. It saves
+that evidence before closing and refuses cleanup while an observed process
+survives or descendant discovery is unreadable.
 An uncertain worker creation retains a pending ownership handle in the pool.
 Recovery must reconcile its original creation token before closing it; missing
 or ambiguous evidence retains the slot and worktree rather than claiming cleanup.
@@ -464,6 +489,13 @@ not prove the worker exited.
 `--settled-file <path|->` passes answers already settled by the maintainer verbatim under
 “Settled answers” and preserves them when a slot is re-briefed.
 
+If an issue lacks acceptance criteria, settle them and write criterion bullets into a file,
+then run `rota item section set <ID> --name Acceptance --body-file <file>` before assignment.
+The writer numbers the criteria as `AC-n`. The normal brief quotes that issue section, and
+the reviewer uses the same criteria. Keep existing criteria intact; use `--settled-file` for
+verbatim answers and ordering, overlap and decision notes. Workers mark met criteria on the
+issue after PASS proof (see [Merge approval](#merge-approval)).
+
 `--decision-topics` takes comma-separated DECISIONS.md topics, using the same matching rules as
 `rota decisions query`. The brief includes each matching active entry in full, including its
 Forbids and Permits; retired and superseded entries are excluded. Unknown topics are a usage error.
@@ -505,7 +537,9 @@ The autopilot skips that refusal and continues to the next candidate.
   [Codex workers](/rota/docs/usage/codex-workers/). An issue can ask for its own harness and model: label it
   `harness:claude` or `harness:codex`, and optionally `model:<id>` (file backend: end the bullet with
   `Harness: codex Model: <id>`). Harness: `--kind`, then the label, then the usage pick below; a slot resuming its own issue keeps its kind and account. `kindSource` in `round status` and `assign --check-only` names the winner. Model: `--model <id>`, then the label, then the tier map, else the harness default.
-  An unknown harness, two labels of one key, or a model id with anything beyond letters, digits and
+  An unknown `--kind` or malformed `--model` flag on `round assign` is a usage error (exit 2)
+  before issue lookup, even offline, and leaves no pending receipt or retry guidance.
+  An unknown harness label, two labels of one key, or a model label with anything beyond letters, digits and
   `. _ : / @ -` refuses with exit 4 (`blockedBy` `harness label` or `model label`). A model named by
   flag or label needs a `{model}` placeholder in the harness's command. `round candidates` and
   `round status` show the choice.
@@ -610,7 +644,10 @@ clock keeps the poll time in that case.
 - **herdr**: pinned to **0.9.x** (built against 0.9.3, socket protocol 22); another minor
   exits 5. One `events.subscribe` over `HERDR_SOCKET_PATH` carries a
   `pane.agent_status_changed` subscription per watched pane, so N slots cost one
-  connection.
+  connection. A failed agent lookup or an unreadable pane ID refuses the watch
+  with an error naming the target. Only `agent_not_found` skips a target's
+  subscription; when all agents are absent, the watch needs no socket connection
+  and remains cancellable.
 - **tmux**: no event stream and no agent status, so the verb re-captures the panes every
   `--settle` seconds (default 5) inside its own process.
 - **Timeout** exits 1 with `data.timedOut: true` and every slot's state; it is an answer,
@@ -633,8 +670,8 @@ When the preview finds two of the waiting PRs conflicting, the nudge says so bef
 one `nudge train-conflict` line per pair names the PRs and paths and suggests landing the first, then
 merging the base into the other's branch or routing the conflict to its worker. The `train` line then
 names the largest conflict-free set (the `worker train --plan` landable set) as its command and lists
-the order-blocked PRs with what they conflict with; `trainNudge` in JSON gains `conflicts` and
-`orderBlocked` rows. The preview needs the base checked out in the orchestrator's repo; without it the
+the order-blocked PRs with what they conflict with; `trainNudge` in JSON carries `conflicts` and
+`orderBlocked` rows, always present (`[]` when empty), keyed `pr` like `worker train --plan`. The preview needs the base checked out in the orchestrator's repo; without it the
 nudge reads as before.
 
 Set `round.trainMax` and `round.trainFillMinutes` to wait for a fuller train or an age deadline.
@@ -699,6 +736,11 @@ seen working (you answered it) or a heartbeat exit passes, so a worker stuck on 
 The exit digest says the watch is exiting and must be re-armed; the prompt hook reports
 whether a watch is currently armed.
 
+If the ledger cannot be read, the watch warns and reports a released land lock as a plain
+`gate/land` change. It omits gate verdict notes and the `gate cleared` assignment cue until
+the ledger can be read again. A missing ledger still counts as empty, and damaged lines
+are skipped silently.
+
 With `rota hook install` the orchestrator is held to this. The Stop hook refuses to let a lease-holding
 orchestrator go idle while workers are active and no watch is running, and the prompt hook adds a
 one-line digest of the round to every message you send. It adds a reminder when no watch is armed
@@ -714,6 +756,9 @@ it. For a worker it refuses (exit 2, one-line reason) the commands the worker co
 - `gh pr merge` and `glab mr merge` (or `accept`), and `gh api` or `glab api` with a write method
   (`-X PUT`, `--method`, or a `-f`/`-F`/`--form`/`--input` body) on a path ending in `/merge` or under `merge_trains/`. The same
   holds for `rota tracker call`, whose arguments are read as `gh` and `glab` arguments
+- `gh api` writes to the repository `/merges` route or to a protected base under
+  `/git/refs/heads/`, including a literal `ref=refs/heads/<base>` when creating a ref
+  through `/git/refs`. GET and HEAD requests remain allowed
 - a push to the base branch (`main`, `master`, or the project's configured base, which the hook
   resolves for the calling directory), plain or forced, including `HEAD:main` and
   `git push origin main`. A push with no refspec (`git push`, `git push origin`) is refused when the
@@ -737,7 +782,7 @@ it. For a worker it refuses (exit 2, one-line reason) the commands the worker co
 - `git reset --hard` outside the slot's own worktree
 - `git branch -D` and `-d -f`, and `git branch -f`, `--force`, `-m`, `-M`, `-C` or `-c -f` on a base branch or any
   branch but the worker's own (`git branch -f <own-branch> <sha>` is fine)
-- `gh api graphql` (also `/graphql` or `https://api.github.com/graphql`) with a `mergePullRequest`, `enablePullRequestAutoMerge` or `enqueuePullRequest` mutation, and `glab api graphql` with `mergeRequestAccept`; other queries pass. A query the guard cannot read (`-f query=@file`, `--input`, or a value from a variable or substitution) is refused
+- `gh api graphql` (also `/graphql` or `https://api.github.com/graphql`) with a `mergePullRequest`, `enablePullRequestAutoMerge`, `enqueuePullRequest`, `mergeBranch` or `updateRef` mutation, and `glab api graphql` with `mergeRequestAccept`; other queries pass. The contents API route stays a known limit. A query the guard cannot read (`-f query=@file`, `--input`, or a value from a variable or substitution) is refused
 - `git clean -f`
 - `git add -A`, `--all` and `.`
 
@@ -768,6 +813,8 @@ A program name built from hidden input or an expansion under `xargs` is
 refused, as are xargs options the guard cannot read. Literal read-only calls such as
 `xargs git status --short` and `xargs -I{} git diff -- {}` pass.
 The same walk carries hidden words into `gh`, `glab` and `rota tracker call`.
+An expanded word in a `tracker call` verb position, including an option with an
+attached expanded value (`rota --repo="$R" tracker call …`), is refused.
 A group or operation it cannot read (`gh pr "$ACT" 12`, `glab "$GROUP" merge`)
 is refused, as is a missing operation supplied by a wrapper (`echo merge | xargs gh pr`).
 API methods, write endpoints and query fields must be readable too. A REST read with
@@ -814,6 +861,30 @@ plain command:
   config key the guard cannot read (`-c "$PAIR"`, `GIT_CONFIG_PARAMETERS`) or a config file
   it does not read (`-c include.path=…`, `GIT_CONFIG_GLOBAL=…`) is refused unless the
   subcommand is a git builtin, which no alias can replace.
+- A config file the guard does not read (`-c include.path=…`, `-c includeIf.…`,
+  `GIT_CONFIG`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `HOME`, `XDG_CONFIG_HOME`, or such a key in
+  `GIT_CONFIG_PARAMETERS`) can set `core.hooksPath` or remap a push. It is refused under
+  `git push`, whatever its refspec, and under every other subcommand that runs hooks
+  (`commit`, `merge`, `rebase`, …, or a non-builtin). Subcommands that run no hook, such
+  as `git status`, stay allowed. `HOME` and `XDG_CONFIG_HOME` assignments count inline,
+  through `env`, exported earlier on the command line, or set by an earlier assignment-only
+  command such as `HOME=/x; git commit -m x`; they select Git's global config directories.
+  They remain allowed for non-git commands such as `HOME=/x; go test ./...`.
+  The guard does not read the file.
+- Persistent `git config include.*` and `includeIf.*` writes are refused: the included
+  file could disable worker hooks or redirect a later push. This includes global and local
+  writes, `git config set` and removals, matching the `core.hooksPath` protection. Renaming
+  another section into `include` or `includeIf.*` is refused too. Reads pass, as do ordinary
+  config writes such as `git config user.name x`.
+- Persistent alias writes (`git config alias.*` and `gh alias set`) are refused when
+  the target is one the guard would refuse as a plain command (a `push`, `pr merge`,
+  `add -A`, `clean -fd`, `branch -D`; read through the same walk, so leading options,
+  `sh -c` and function bodies count), or the target is hidden (`"$X"`), `-` or missing.
+  `gh alias set` reads `-s` (also in a cluster such as `-ss`), `--shell` and `--shell=VALUE` anywhere on the line, so
+  `gh alias set land 'git push origin HEAD:main' --shell` is judged as a shell script.
+  A `git config` write whose key is hidden (`git config "$K" push`, `xargs git config`,
+  `find -exec git config {} push \;`) is refused; a lone hidden key is a read and
+  passes. `gh alias import` is refused. Harmless aliases, reads and removals pass.
 
 ANSI-C words (`$'...'`) without backslashes are read literally. Backslashes in these words are
 not decoded: the guard refuses the line even without a literal program name, because the escapes
@@ -847,8 +918,8 @@ ordinary `bash -c "$cmd"` use. Only a command substitution in the script word is
 An expansion that holds the program or the subcommand together with its first arguments
 passes when the visible words after it look like an ordinary line: `$(echo git push origin) --force topic`
 reads like `$X -f bar`, and `git $(echo push --force origin topic) --short` like
-`git $(echo status) --short`. Aliases already in the repo or user config (from an earlier
-`git config alias.p push`) are not read. It reads command lines, not
+`git $(echo status) --short`. Aliases already in the repo or user config are not read;
+the persistent-alias rule checks writes visible on the command line. It reads command lines, not
 programs: a script file that calls git, a program that builds the command from pieces
 (`python -c 'os.system("g"+"it push origin main")'`), or a binary that shells out is not seen.
 
@@ -860,6 +931,18 @@ hook through a worktree-local `core.hooksPath` and `extensions.worktreeConfig`; 
 worktrees keep their own hooks. The project's existing pre-push hook runs afterward with the
 same arguments and input, including hooks managed through a project `core.hooksPath`. Other
 project hooks remain linked through, including standard hooks added after slot creation.
+If the hook's saved `pool-root` file is missing, rota checks the worker registry in the main
+checkout (the parent of the git common dir). A worktree not registered there, such as one
+created with plain `git worktree add`, passes without rota checks if its private `rota-hooks`
+directory is absent and `core.hooksPath` does not point there. Either sign of an installed
+worker hook keeps the push refused, even when the pool registry lives elsewhere.
+A registered slot or an
+unreadable fallback registry stops the push with exit 4. Unreadable `pool-root` files and
+files that contain a relative path also stop the push with exit 4.
+The refusal names the metadata file and the reinstall commands.
+From the pool checkout, the orchestrator can rerun `rota round start` for round slots,
+or `rota worker pool init --slots <n> --base <branch>` with the existing settings for
+numbered slots, to reinstall the worker hook.
 Existing standalone worker clones also keep their own hook configuration; a plain
 subdirectory inside another checkout is refused. The text guard stays as an early refusal and rejects
 `git push --no-verify` and changes to `core.hooksPath` without adding new shell parsing rules.
@@ -991,6 +1074,10 @@ any merge a policy sends to a person come back in `needsYou`. The watch wakes yo
 have not seen, at the heartbeat, or when the autopilot stops (a wind-down or a lost lease). A gate that
 failed for a reason a person must clear is held, not re-run on every tick. Every action is one line in
 `.rota/gate-audit.jsonl` with `"gate": "autopilot"`.
+
+If a tick fails after doing work, `round tick` returns its partial report alongside the error,
+in text and JSON. `round watch --autopilot` includes that report alongside `tick failed: <error>`,
+so completed merges and new attention items remain visible even if a later tracker read fails.
 
 While an autopilot watch is armed, a hand-started `rota worker gate` or `rota worker train` exits 4
 (`blockedBy: autopilot-armed`), because the tick trains reviewed PRs itself. Pass `--ignore-autopilot`
@@ -1183,11 +1270,22 @@ stale remote branch ref after confirming that state with the forge. It warns tha
 the push check was skipped; the worktree must still be clean and the other checks
 still apply. Open PRs and unavailable forge reads keep the push requirement.
 
+For a split issue, the worker can finish its next slice on another
+`<agent>/<issue>-<slug>` branch after the recorded PR has merged. If that branch
+has an open PR in the same repository, `worker done` checks its pushed HEAD,
+proof and acceptance marks, then records the new branch and PR on the slot.
+`round status` shows that binding. A different agent or issue, or a branch
+without an open PR, is refused with both branch names in the message.
+Rebinding also refuses when the recorded PR closed without merging or the forge
+cannot confirm the required PR states.
+
 Before recording done, the verb also warns for each missing `## Approvals`,
 `## Rulings` or `## Assumptions` heading in the slot branch's open PR. If the slot
 has no PR URL recorded yet, done looks up the open PR by branch. Add the missing
 sections before review; `None` or empty content is allowed. These warnings do not
 block done. With no open PR or an unavailable forge, this check is skipped.
+Done warns about missing Approvals even when no relay is logged; the gate permits
+that omission when there are no relays.
 
 On the issue backend, before reporting done, workers mark each verified `AC-n` on the lead and every open
 bundle member with `rota plan pass <ID> AC-n --proof '<sha>:<check>'` (use an issue key
@@ -1256,6 +1354,11 @@ question the issue left open that it answered from the code, `None` if there wer
 headings. It names every missing heading in one refusal and remedy. It checks their presence
 only: `None` and empty sections pass. The orchestrator reads
 the content before review.
+
+Done and the gate match these headings without regard to case, indentation,
+trailing whitespace or extra whitespace after `##`. For example,
+`  ##  Assumptions` is accepted. The Approvals section still ends at the next
+unindented `##` followed by whitespace or the end of the line.
 
 The gate refuses before it merges anything (exit 4, nothing lands) in these cases:
 
@@ -1330,6 +1433,7 @@ then adds what the repo shows: runs per Playwright project and spec from `playwr
 module, helpers declared in more than one test file, `package.json` test scripts that no `test.fast`,
 `test.full` or `test.e2e` command references, and README counts that disagree with `--list`. It runs
 no suite and changes no test. A report with no missing evidence records an audit checkpoint.
+Its approval count includes only human approvals; autopilot actions and gate outcome rows are excluded.
 
 A ledger line whose `detail` is present but is not a JSON object makes the ledger evidence
 unavailable, including when `detail` is `null`. A missing `detail` is allowed; a verification
@@ -1343,6 +1447,9 @@ maintenance round creates carries two rules in its Out of scope: no assertion is
 in the PR body, and stored refs and the pixel tolerance stay untouched.
 
 After `test.full` and `test.e2e` pass, the gate runs the `## Try it` steps of the slot's issue on the merged tree, in order, stopping at the first failure. A step fails on a non-zero exit or a missing `expect:` substring (`verify-failed`, nothing lands). The steps run only when the issue's author and last editor have write access on the forge (a file issue source runs unchecked); otherwise the gate notes `BEHAVIOUR-SKIP` and continues. The transcript goes to `.rota/qa-runs/behaviour/` and a `behaviour` verdict is recorded. `--check-only` and `--no-verify` skip the run.
+
+If the registry cannot be read while building a step's environment, a `BEHAVIOUR-ENV`
+warning names the error. Steps continue without the slot's port and database variables.
 
 Headings inside backtick or tilde code fences are literal examples: they do not select or end item
 sections, satisfy template headings, or direct section updates. Within an actual `## Try it`
@@ -1401,7 +1508,14 @@ Gates and trains on one repository queue on a single lock (`<git-common-dir>/rot
 
 With `test.fullWhere` set to `ci` the train pushes its merged tree as `rota/ci/train` and waits for CI instead of running `test.full` here (`test.e2e` still runs here, after CI is green); bisect pushes each prefix the same way, one CI run per step. `test.ciChecks` names the checks that must pass and must not be empty. If a listed check never appears or CI does not finish in time the verdict is `ci-not-run` or `verify-timeout`, and nothing lands; a member that changes the CI definition stops it as `ci-config-changed`. See [running the full tier on CI](/rota/docs/usage/configuration/#running-the-full-tier-on-ci).
 
-A red train, from either tier, bisects (up to ceil(log2 n) extra verifies, on the assumption that the base is green; a red base is reported as such): it verifies growing prefixes of the order and names the first member whose merge
+Before retrying or bisecting a red tier, the train checks for a slow run whose failures are all explicit test timeouts. If its measured duration is **more than three times** the median of prior successful local verification runs for the same tier and ordered command list, it stops with `TRAIN-FAIL transient`. Nothing lands, no member is blamed, and the autopilot retries every member on its next tick. The message names the tier that ran (such as `test.small`), the duration and the median. This is an unattributed failure: machine contention is possible, but a timeout regression is still possible too. Retry when the machine settles.
+
+The timeout check recognises Vitest and Playwright failure details with matching failure counts (adjacent Vitest headings may share one timeout detail), and Go package timeout panics when every failed package timed out and no assertion failure is reported. Missing history, missing measurements, CI runs, unknown output and mixed timeout/assertion failures keep the usual diagnosis. The baseline comes from the verification rows in the local `.rota/ledger.jsonl`; failed runs do not enter the median, and this train's run cannot set its own baseline. A transient failure never becomes a cached pass. This check also applies with `--on-fail stop`.
+
+A missing ledger remains empty history. A ledger I/O error stops the train with
+`check-broke` before verification or attribution; fix the read error and retry.
+
+Other red trains, from either tier, bisect (up to ceil(log2 n) extra verifies, on the assumption that the base is green; a red base is reported as such): the train verifies growing prefixes of the order and names the first member whose merge
 breaks the tree. Before it blames that member, the train reruns only the failing tests on the base plus that member alone, so a red ends in one of three classes:
 
 - **Culprit**: the member is red alone. The verdict is `verify-failed` and the member is named `culprit`. Send it back to its worker.
@@ -1641,6 +1755,8 @@ in `<!-- rota:handoff <slot>@<round> -->`.
 - **reclaim** works on a slot that is `dead` or `stalled` (no commit, edit or state change for
   `round.stallMinutes`, default 30, `0` is off). A healthy slot needs `--force`; a live pane is
   killed first, and with no host to ask it is refused as `live agent`. It does not reassign.
+  A slot waiting on review is healthy: a current done report or a finished host
+  state keeps it out of the stall verdict, so reclaiming it requires `--force`.
   `rota reap` reclaims `dead` slots only, never `stalled` ones: a worker in a long test run makes no
   commits and looks stalled, and an unattended `reap --apply` would kill it.
 
@@ -1795,6 +1911,11 @@ It requires the selected base checked out clean of tracked changes in the projec
 root; `--base` overrides `git.baseBranch`. It works on support machines and reads
 no live forge state.
 
+The autopilot refuses to tick when `round-autopilot.json` cannot be read or parsed.
+Wind-down also refuses before verifying or parking slots if it cannot read that stop
+state. Repair the file before retrying; a missing file or one from another round
+starts with empty state.
+
 After the slot outcomes, wind-down prints the same table as `rota round summary` for the round it
 closed (and `--json` adds it as `summary`). With no ledger it prints nothing extra.
 
@@ -1809,7 +1930,9 @@ tracker config and run it again. Each parked slot gives back its lead and bundle
 claims are released, workflow state labels are cleared and item clocks stop. A best-of sibling
 that still holds a claim keeps the shared issue's state. A tracker write failure keeps the lease
 and restores recorded claims and in-progress state for a retry. Branches stay; the `drift` count says
-what `rota round reconcile` and `rota reap` still have to do. After a round, run
+what `rota round reconcile` and `rota reap` still have to do. A failed status read
+before or after parking produces a warning. If the final read fails, drift is
+unknown (`null` in JSON), and the warning says so. After a round, run
 `rota reap` ([doctor and reap](/rota/docs/usage/doctor-and-reap/)).
 
 The orchestrator then runs `/rota-pause` to record the next slate, open maintainer questions and anything not merged, and the maintainer continues in a fresh session, which reads the note through `rota round start --consume-handoff`.
@@ -1911,11 +2034,18 @@ without that evidence do not prevent adoption; unreadable history is warned and 
 ## Recover a frozen base
 
 A failed verification after a landing freezes the landing queue. `rota round status`
-and the prompt digest show the frozen base, SHA and failed checks. Gate, train and
-assign refuse unrelated work until recovery. Name the repair with
+and the prompt digest show the frozen base, SHA and failed checks. Gate, train,
+assign and transfers to workers refuse unrelated work until recovery. This
+includes continuing queued PRs after review or a failed gate, and retrying an
+unfinished transfer. Transfers to the human remain available. Adopting existing
+external work remains available too: adoption registers it without launching a
+worker, and its landing still goes through the freeze check. Name the repair with
 `rota round freeze --repair-issue 123` (or `--repair-issue PROJ-123` for Jira/Linear,
 `--repair-issue B07` on the file backend, or `--repair-pr 456` for an existing PR),
 then assign and gate it normally. Tracker keys match regardless of letter case.
+A transfer admits the designated issue or its recorded repair PR; every bundle
+member must qualify. Assign and transfer judge the repair designation before
+resolving the work's base; the landing check also requires the frozen base.
 A verified repair landing clears the freeze. The
 repair runs `test.full` and `test.e2e` even when its change tier would pick
 `test.docs` or `test.small`.

@@ -240,7 +240,7 @@ All writes target the umbrella `.rota/DECISIONS.md`, reject `--repo`, and refres
 
 | Usage | What it does |
 |---|---|
-| `rota glossary read <term>…` | print term entries |
+| `rota glossary read <term>…` | print term entries; a term matches by name or alias |
 | `rota glossary write <term> --def <text> [--alias <a,b>] [--not <n,m>] [--touch]` | add or update one term |
 | `rota glossary import --body-file <path\|-> [--touch]` | add many terms atomically |
 
@@ -300,7 +300,7 @@ errors. Document stat or removal errors from `plan rm`, `design rm` and
 | `rota plan show <key>` | print a plan |
 | `rota plan put <key> --body-file <path\|->` | replace a plan's text; refuses (exit 2, nothing written) a blank body |
 | `rota plan rm <key>` | delete a plan |
-| `rota plan validate-docs <key>` | check doc-by-path deliverables |
+| `rota plan validate-docs <key>` | check doc-by-path deliverables; a missing plan exits 3, while a read failure exits 5 with its OS cause |
 | `rota plan rename-check <old> [-- <pathspec>…]` | files that mention a name |
 | `rota plan uncertain <ID>` | uncertainty pre-flight for an item |
 | `rota plan check <key>` | issue mode: every acceptance criterion of the item has a task, every task serves a criterion and has a Verify step; exit 1 lists the gaps |
@@ -331,7 +331,7 @@ errors. Document stat or removal errors from `plan rm`, `design rm` and
 | Usage | What it does |
 |---|---|
 | `rota proof add <ID> --check <text> --result <PASS\|FAIL> --evidence <text> [--sha <commit>]` | append a proof row; a `--check` or `--sha` that contains ` · ` (the row's field separator) exits 2 |
-| `rota proof record <ID> [--base <ref>] -- <cmd>...` | run the command and append a proof row measured, not typed: PASS for exit 0, FAIL otherwise; exits 0 or 1 to match; a command text (the row's check) that contains ` · ` exits 2, as for `proof add`; prints a `cwd:` line (`data.cwd`) and, on FAIL, the last 20 lines of the command's output (`data.outputTail`) and `log: <path>` (`data.logPath`), the full output under the project temp root; a PASS writes no log; when the row cannot be saved it exits 5 and the message still names the command's exit code (and the log path on FAIL) |
+| `rota proof record <ID> [--base <ref>] -- <cmd>...` | run the command and append a proof row measured, not typed: PASS for exit 0, FAIL otherwise; exits 0 or 1 to match; a command text (the row's check) that contains ` · ` exits 2, as for `proof add`; prints a `cwd:` line (`data.cwd`); PASS and FAIL both save combined stdout and stderr in a mode-0600 log under the gitignored project temp root, print its path on stderr and return `data.log`; FAIL also keeps the `data.logPath` alias and prints the last 20 lines of output (`data.outputTail`) and `log: <path>`; a log-write failure warns without changing the verdict or row and omits `data.log`; when the row cannot be saved it exits 5 and the message still names the command's exit code (and the log path when available) |
 | `rota proof show <ID> [--count]` | list an item's proof rows |
 
 ## `rota debug`
@@ -393,7 +393,7 @@ The agent comes from `orchestrator.harness`.
 
 | Usage | What it does |
 |---|---|
-| `rota skills install [--scope <user\|project>] [--agent <claude\|codex\|all>] [--overwrite] [--current-account] [--stub \| --full]` | write the skills into the agent skill directories; the default (`--stub`) writes each `SKILL.md` as a stub that tells the agent to run `rota skills get <name>` and drops the skill's other files, which `get` serves from a cache keyed by version and digest; `--full` writes the full text for harnesses that cannot run a command when a skill loads; the mode is recorded in the manifest; both flags exit 1 |
+| `rota skills install [--scope <user\|project>] [--agent <claude\|codex\|all>] [--overwrite] [--current-account] [--stub \| --full]` | write the skills into the agent skill directories; the default for fresh roots (`--stub`) writes each `SKILL.md` as a stub that tells the agent to run `rota skills get <name>` and drops the skill's other files, which `get` serves from a cache keyed by version and digest; `--full` writes the full text for harnesses that cannot run a command when a skill loads; reinstall keeps the manifest's recorded mode unless a mode flag is given; both flags exit 1 |
 | `rota skills status [--scope <user\|project>] [--agent <claude\|codex\|all>] [--current-account]` | compare the installed skills with this binary and list edited, missing and unmanaged paths (a file rota never wrote where a skill file belongs); a stub root is compared on its skill set and frontmatter and the changed skills are named; it lists the agents it cannot install for; a corrupt manifest exits 5 (`rota skills install` repairs it) |
 | `rota skills list` | name the skills embedded in this binary and its version |
 | `rota skills get <name> [--references \| --reference <file>]` | print an embedded skill's `SKILL.md` as the binary carries it (first line `Base directory for this skill: <dir>` in the cache keyed by version and digest, last block `Files this skill links to:` with absolute paths; a cache failure prints the text with a warning), list its reference files, or print one; exit 2 on an unknown name or reference (the known ones are listed) or when both flags are given |
@@ -432,7 +432,7 @@ The orchestrator's verbs for a [parallel round](/rota/docs/usage/parallel-rounds
 | `rota round switch <slot> [--account <name>] [--kind <kind>] [--model <id>] [--note-file <path\|->] [--holder-pid <n>]` | move a slot that holds work to another account (with `--kind`, another harness) in place: commit the dirty paths as `wip: checkpoint before switch` with the slot's `Rota-Attempt` trailer, push, record the account and relaunch the slot with its own brief plus the checkpoint; issue, claim, attempt, bundle, branch and PR stay; an account at its limit refuses with `blockedBy: limited` before anything is written; `rota limit watch` calls it when no idle slot can take a limited slot's issue |
 | `rota round reclaim <slot> [--force] [--note-file <path\|->] [--holder-pid <n>]` | free a dead or stalled slot and make its issue assignable; an `unverifiable` slot (host unreachable, pane unreadable, stale handle) exits 4 with the reason unless `--force`, and `--force` still refuses when the host cannot be asked at all |
 | `rota round review-relay <slot>` | relay new review input on a done slot's PR to its worker as a counted bounce (`REVIEW` relay); at `round.freshAt` transfer to a free slot instead, with the open findings only; at `round.maxBounces` escalate on the PR instead, exit 4; never gates or merges |
-| `rota round bounce <ID> [--head <sha>] [--slot <slot>]` | count one by-hand review bounce of an item; the same `--head` twice counts once; `--slot` names the slot holding the bounced PR so a best-of attempt gets its own ledger row; exit 4 when `--slot` names a slot outside the pool (nothing written), or once the item is at `round.maxBounces`, then transfer it to a higher tier or `--to human` |
+| `rota round bounce <ID> [--head <sha>] [--slot <slot>]` | count one by-hand review bounce of an item; without `--head`, use the holding slot or queued PR's branch tip when available; the same explicit or inferred head twice counts once; `--slot` names the slot holding the bounced PR so a best-of attempt gets its own ledger row; exit 4 when `--slot` names a slot outside the pool (nothing written), or once the item is at `round.maxBounces`, then transfer it to a higher tier or `--to human` |
 | `rota round accept <ID> [--issues <#a,#b>] [--gist <text>]` | close a finished round-minted architecture-review item, or a `decision:research` item with a finding comment, with no PR: comments the filed issues (or the gist), completes it without proof, releases its claim and frees the slot; `--issues` supplies them when the slot recorded none; a research item needs `--gist`, the line for the milestone's decision log; a repeat on a closed item is `changed: false` |
 | `rota round pick <ID> --pr <N> --reason-file <path\|-> [--holder-pid <n>]` | `best-of:2` issue: name the winning PR; close the other attempt's PR with the reason, keep its branch |
 | `rota round support offer <ID>… [--withdraw]` | main only, with `round.support` set: pin issues `machine:<round.support>` for the support machine, or take the pin back with `--withdraw`; exit 4 `blockedBy: site` if offering would overwrite another machine’s pin (remove it first), `blockedBy: claimed` for an issue a main slot or claim holds (offer or withdraw); a withdraw also releases the support machine's own claims, `blockedBy: config` with `round.support` empty, `blockedBy: role` on a support machine |
@@ -481,7 +481,7 @@ Read-only, runs without `.rota/`. Exit 1 when any check fails; every failure car
 
 | Usage | What it does |
 |---|---|
-| `rota reap [--kind <worktree\|branch\|tab\|lease\|skillcache\|tmp\|systmp>[,…]] [--apply]` | list, and with `--apply` remove, what a round left behind that nothing live owns, the extracted skill trees of other rota versions and your leaked `rota-smoke.*`/`rota-gate-tmp.*`/`rota-review-*` dirs in the system temp dir (so a bare `--apply` deletes there too) |
+| `rota reap [--kind <process\|worktree\|branch\|tab\|lease\|skillcache\|tmp\|systmp>[,…]] [--apply]` | list, and with `--apply` remove, what a round left behind that nothing live owns (orphaned processes in rota-owned paths stay listed only unless `process` is explicitly named in `--kind`), the extracted skill trees of other rota versions and your leaked `rota-smoke.*`/`rota-gate-tmp.*`/`rota-review-*` dirs in the system temp dir (so a bare `--apply` deletes there too) |
 
 Previews by default. It never kills a running agent and never deletes work: a candidate that holds uncommitted changes or unmerged commits is listed with `held` and left alone. A worktree the main checkout's `node_modules` links into (npm or pnpm symlinks) is held too, with the repair to run, and so is one whose links cannot be verified. Exit 1 under `--apply` when a deletion failed. Exit 5, with nothing listed or deleted, when `.rota/workers.json` exists but does not parse; `rota worker pool reap` refuses the same way.
 
@@ -612,7 +612,7 @@ Scope, brief, scaffolding, package, depth and change classification use the open
 | `rota release bump (--level patch\|minor\|major \| --to <X.Y.Z>) [--file <path>] [--kind <kind>]` | write the next version into the version file |
 | `rota release host` | print the hosting kind of origin |
 | `rota release notes --from commits [--since <ref>]` | release notes from commits |
-| `rota release changelog <X.Y.Z> --body-file <path\|-> [--path <file>]` | add a release section to the changelog; refuses (exit 3) a leftover `## Unreleased` section: fold it into the notes and delete it first |
+| `rota release changelog <X.Y.Z> --body-file <path\|-> [--path <file>]` | add a release section to the changelog; refuses (exit 3) a leftover `## Unreleased` or `## [Unreleased]` section: fold it into the notes and delete it first |
 | `rota release pending` | how much has landed since the last release tag |
 | `rota release milestone-check <MNN>` | list the open issues that block a milestone release, then one informational `check:` line with fault and uncovered-criterion counts (`data.check`) |
 | `rota release close-milestone <MNN> --release <X.Y.Z>` | close out a released milestone |

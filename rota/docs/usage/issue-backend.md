@@ -53,6 +53,8 @@ Labels keep their original spelling.
 
 On GitHub, adding `ready` reuses an existing `Ready` label even when
 `issues.autoCreateLabel` is off. Adding it leaves its description and color unchanged.
+When GitHub or Linear creates a missing label, registry metadata follows the same
+case-insensitive rule: `Type:Bug` gets the description and color of `type:bug`.
 
 Declare project labels with descriptions in `issues.labels.extra`:
 
@@ -69,6 +71,14 @@ definition is unused when no open issue carries it. Sync never deletes or rename
 
 `rota doctor` warns about missing or undescribed registry labels and points to this preview.
 An unreachable or name-only tracker (Jira, It's a Plan) skips the definition check with a reason; missing names on these report-only trackers do not warn. The file backend has no label check.
+
+### Issue and comment scope
+
+Jira, Linear and It's a Plan accept issue keys only from the configured project or
+team. Reading an issue or its comments, editing or closing it, and writing comments
+with another project's key return a not-found error. Editing or deleting a comment
+also requires that the comment belongs to the given issue; a comment id from another
+issue is refused before the write.
 
 ## Jira
 
@@ -122,7 +132,7 @@ How rota uses Linear:
 - **Hidden state.** Linear keeps no hidden text in Markdown and has no issue properties, so rota keeps its state in issue attachments titled `rota state`, with the body in the attachment's metadata (`{"v": 1, "body": ...}`; a missing `v` reads as 1). A marker comment (proof, design and plan notes, feedback, handoff) is posted without its markers and kept whole in the attachment at `https://rota.invalid/state/comment/<comment id>`; the fields block of an issue body is at `https://rota.invalid/state/fields`. Every marker comment therefore adds one visible `rota state` attachment to the issue. Do not remove them. Deleting such a comment in Linear's UI leaves its attachment behind (rota's own deletes remove both); the leftover is harmless and can be removed by hand. Linear documents no size limit on attachment metadata, so rota caps each at 64 KiB and refuses the write, before changing anything, above it.
 - **Claims.** A claim is a plain comment, `Claimed by <claim id>`. The earliest one wins by the time Linear recorded it (then by comment id), and a release deletes that claimer's comment.
 - **Status.** Close and reopen pick the team's workflow state by type, never by name: close moves the issue to a `completed` state, a not-planned close to a `canceled` one, and reopen to an `unstarted` state (else a `started` one).
-- **Labels.** Labels are workspace labels or the team's own, matched without case; a missing one is created on the team. Another team's label is never used. Removing labels skips names that do not exist and refreshes the label list at most once for the whole removal; a failed label read is returned as an error.
+- **Labels.** Labels are workspace labels or the team's own, matched without case; a missing one is created on the team. Another team's label is never used. Issue reads and lists include all labels, even when an issue has more than 50. Removing labels skips names that do not exist and refreshes the label list at most once for the whole removal; a failed label read is returned as an error.
 - **Milestones.** None: Linear projects and cycles are not rota milestones, and the milestone verbs fail on a Linear source. `rota migrate issues` reports each milestone it skips.
 - **Closing PRs.** A PR counts as closing a Linear issue when its head branch or title names the identifier. rota does not rely on Linear's GitHub or GitLab integration: `rota worker gate` moves the issue to a completed state after the merge and comments with the PR, unless the issue is labelled `partial-slice` and the gate runs without `--final-slice`. `rota ship pr --items` writes no `Closes` line for a key and warns when neither branch nor title names it. A PR merged any other way leaves the issue open (unless the integration closes it): run `rota issues close ENG-42 --commit <sha>`.
 - **Rate limits and errors.** Linear answers some failures with HTTP 200 and a GraphQL `errors` list; rota reads those like HTTP errors (a rate limit is exit 6, a bad key or an unknown team is exit 5). Reads are retried on a 5xx, writes never are.
@@ -164,6 +174,7 @@ Out of scope: It's a Plan's agent runner, MCP server and webhooks, initiatives a
 An ID is the type letter plus the issue number: `#42` is `F42`, `B42` or `T42`. The letter must match the issue's type label.
 
 - **Labels** carry type (`type:bug`), priority (`p0`..) and, for features, size (`size:Major`).
+- **Titles** use the same plain text in item reads and the review queue: `*` markers and trailing periods are removed, whitespace is collapsed, and a blank title reads `(untitled)`. Rendered backlog bullets keep their final punctuation.
 - **Body** holds the description and a fields block (`Related`, `Repos`, `Subsystem`, ...). The milestone is the native tracker milestone, not a body field; a `Milestone` line in the block is only a read fallback. `item create --milestone` and `item field set --name milestone` refuse an unknown milestone ID with exit 3 (not found); `rota milestone list` shows the known ones.
 - **Field updates** strip control and format characters from values and collapse whitespace to single spaces in both file and issue mode. File mode accepts comma-separated milestone IDs and normalizes the separator to comma-space. Issue mode takes one ID because the tracker holds one milestone. Every ID must be valid and name an existing milestone. Detail pointers remain file-only.
 - **Body edits** refuse closed items, including whole-body replacements used by `rota plan pass`. Detail rewrites trim leading and trailing LF newlines in both file and issue mode; internal blank lines and spaces are kept. File rewrites still require an existing detail file and hold its lock, while issue rewrites keep the fields block.
@@ -244,9 +255,16 @@ A `done` close refuses while any explicit `AC-n` criterion lacks a current `plan
 
 Checkbox examples inside backtick or tilde code fences in `## Acceptance` stay literal. They receive no criterion numbers, their IDs do not affect numbering or coverage, and they cannot block completion. Numbering preserves the example text, including any explicit IDs.
 
+Fenced examples in `## Touches`, `## Capabilities`, `## Files` and `## Pointers` also stay literal: their bullets do not declare contracts or file paths. `## Change` ignores fenced examples when reading its delta and fields.
+
 `rota item complete` and `rota ship pr-merge` read proof and acceptance from one trusted-note snapshot per item. Once `ship pr-merge` lands the PR, it closes items using the checks that passed before the merge; a later note edit does not make that close fail. It still refreshes issue state and labels. An item that was already closed before the checks and reopened during landing must pass its first completion check before rota closes it again.
 
 `rota item complete <ID> --reason handed-off|blocked|dropped` closes without a merge: `dropped` and `handed-off` close as not planned; `blocked` keeps the issue open with the `blocked` label. The file backend refuses `blocked`: it never closes an item as blocked.
+
+GitLab records a not-planned close with the configured `not-planned` label.
+A completed close removes that label before closing, including when someone
+reopened the issue in GitLab and left the old label attached. If label removal
+fails, the issue stays open.
 
 ## Milestones and release
 
@@ -273,6 +291,8 @@ rota config set issues.source github   # or gitlab
 Open items, their detail files, proof rows, design and plan artifacts, and planned/active milestones with their slice plans move to the tracker. Completed items, `ARCHIVE.md` and shipped/archived milestones stay in the files as history, so after the flip `rota milestone list` shows only the planned and active milestones. `Related:` fields and old IDs in migrated text are rewritten to the new IDs after every item exists; `Related:` IDs that are not migrated (completed items) are dropped from the field and listed in the issue body as `Related before migration (not migrated): F79, F80`. A bullet's `Since:` anchor is kept in the issue's fields block.
 
 The run is resumable: `.rota/issue-map.json` records each old ID, its new ID and URL. Commit it. A rate limit (exit 6) stops the run with the map saved; wait and re-run. `--limit N` creates at most N items per run. Writes are paced at a fixed one second.
+
+Preview and apply stop with exit 5 and the source path if a detail, proof, design, plan, milestone or slice cannot be read, or a source directory cannot be listed. Fix the source's permissions or contents, then rerun the migration. This happens before tracker access, progress writes or backlog freezing and creates no rota bug report. Missing optional sources and readable blank artifacts remain valid.
 
 On a tracker with no milestones (Linear or It's a Plan) a milestone is reported as skipped and its items migrate without a `Milestone` field. A forge is found from `origin`; It's a Plan is not one, so set `issues.source itsaplan`, `issues.connection` and `issues.itsaplan.project` before the run.
 

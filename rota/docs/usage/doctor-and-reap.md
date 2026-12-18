@@ -20,10 +20,16 @@ It is read-only. It never writes, never calls a usage endpoint (so it spends no 
 without `.rota/`, falling back to default config. Each line is `pass`, `fail`, `skip` or `warn`. Every `fail`
 carries a hint: the one command or edit that fixes it.
 
+**One status rule.** A check that could not observe its subject (tracker unreachable, no process table, host down) reports `warn` with a hint to retry. `skip` is only for a subject out of scope. A state that was read and found corrupt, such as the registry, may `fail`.
+
 **Exit codes.** `0` when every check passes, skips or warns. `1` when any check fails; `--json` still prints
 the full result, so a caller reads `data.ok`. A missing tool is a failed check, not an error, so doctor
 never exits 5. These also fail the run: a config value that does not parse (`config`) and a `.rota/workers.json` that exists but
 cannot be read or parsed (`registry`): both fail the run instead of passing on state other verbs refuse.
+
+In a linked worktree, doctor reads the shared registry from the main checkout when that checkout
+has `.rota/`. Recorded host and solo state, reserved port blocks, session checks and cleanup use
+that shared state. Project config, hook settings and installed project skills use the caller's checkout.
 
 | Check | Looks at | Skips when |
 |---|---|---|
@@ -41,7 +47,7 @@ cannot be read or parsed (`registry`): both fail the run instead of passing on s
 | `config dir` | the global config dir in use and where it came from (`ROTA_CONFIG_DIR` override, `XDG_CONFIG_HOME` or the default). Warns when a relative `ROTA_CONFIG_DIR` was ignored | never |
 | `state dir` | the state dir that holds the project registry (`projects.json`) | never |
 | `external knowledge` | the path in `knowledge.external` is a git clone with a remote and a `rota-knowledge.json`. Fails when the path is missing, not a git repository or has no remote; warns when the policy file is missing (writes then default to push). See [External knowledge](/rota/docs/usage/external-knowledge/) | nothing to report: the line appears only when `knowledge.external` is set |
-| `labels` | tracker label definitions against the [label registry](/rota/docs/reference/labels/), including configured names and project extras. Warns about missing or undescribed labels; hint `rota labels sync` previews changes | no issue backend; an unavailable or name-only tracker (Jira, It's a Plan) reports `skip` with its reason. Shares a five-second limit with the stale-claim scan |
+| `labels` | tracker label definitions against the [label registry](/rota/docs/reference/labels/), including configured names and project extras. Warns about missing or undescribed labels; hint `rota labels sync` previews changes | no issue backend; a name-only tracker (Jira, It's a Plan) or one that cannot list labels reports `skip` with its reason. An unreachable tracker reports `warn` with a retry hint. Shares a five-second limit with the stale-claim scan |
 | `config` | every config value read while gathering doctor's input parses; the line names each key that did not. Fails with the hint `run: rota config show`, then `rota config set <key> <value>` with a valid value | nothing to report: the line appears only on failure, like `ports` and `disk` |
 | `registry` | `.rota/workers.json`, when it exists, reads and parses. An unreadable registry reads as an empty pool, so `rota reap` refuses it; the hint says to repair or remove the file | nothing to report: the line appears only on failure, like `ports` and `disk` |
 | `codex` | `codex` runs, the default Codex home (or each `codex` account in `round.accounts`) logged in, herdr integration per home when the resolved round host is herdr. Also fails when herdr is not on `PATH` on a herdr host and a `codex` account is configured: the integration cannot be checked, so the line says so and hints to install herdr. The default home only gets a note | `codex` is not on `PATH` and no `codex` account is in `round.accounts` |
@@ -60,9 +66,30 @@ The `codex` integration check uses the same resolved host as worker preflight: a
 
 `binary` also appears only when something is wrong. Run from a checkout of rota's own source (go.mod module `github.com/l4ci/rota`), doctor warns when the installed binary's commit is not the checkout's HEAD and HEAD changed non-test Go files under `cmd/` or `internal/` since it. The hint prints a rebuild command that keeps `Version` equal to `VERSION`, so the `skills` check still passes. `rota round start` prints the same warning, and `rota round watch` repeats it once per round. Elsewhere the check does not appear.
 
-`ports` also appears only when something is wrong. For each live slot that holds a port block (see [`round.portBase`](/rota/docs/usage/configuration/#roundportbase-and-roundportblock-a-port-range-per-worker-slot)), doctor lists the machine's TCP listeners with `ss -ltnp`, else `lsof`, and prints `warn ports` when one inside the block belongs to a process whose working directory is outside that slot's worktree, or whose owner cannot be read. It never fails the run; the hint names the config key that moves the range. Where `/proc` is absent (macOS) the process directory comes from `lsof`. When neither tool is installed or both fail, doctor prints `skip ports` saying the blocks were not checked.
+`ports` also appears only when something is wrong. For each live slot that holds a port block (see [`round.portBase`](/rota/docs/usage/configuration/#roundportbase-and-roundportblock-a-port-range-per-worker-slot)), doctor lists the machine's TCP listeners with `ss -ltnp`, else `lsof`, and prints `warn ports` when one inside the block belongs to a process whose working directory is outside that slot's worktree, or whose owner cannot be read. It never fails the run; the hint names the config key that moves the range. Where `/proc` is absent (macOS) the process directory comes from `lsof`. When neither tool is installed or both fail, doctor prints `warn ports` saying the blocks were not checked.
 
-`disk` also appears only when something is wrong. When the free share of the volume holding the project (else the working directory) is under `doctor.minFreeDiskPercent` (default 10; `0` turns it off), doctor prints `warn disk`, which never fails the run, and its hint names what rota left behind that would give space back: temp dirs a smoke, gate or review run leaked (`rota-smoke.*`, `rota-gate-tmp.*`, `rota-review-<digits>` in the system temp dir, named only when that dir is on the same volume as the low one; preview with `rota reap --kind systmp`, `--apply` to remove), entries older than 1h under the project temp root (`.rota/tmp/`; preview with `rota reap --kind tmp`, `--apply` to remove) and scratch worktrees whose directory is gone (preview with `rota reap --kind worktree --prunable`, `--apply` to remove only those checkouts). Outside a rota project or Git repository, doctor still counts leaked system temp dirs on that volume but asks you to inspect them manually; it gives no reap command that would refuse there. An invalid registry or round config also suppresses cleanup commands until repaired. `rota reap` lists the rest of the stale scratch worktrees. `go-cache-disk` is the same warning for the volume holding the Go build cache (`go env GOCACHE`), under the same threshold; a full cache volume fails a gate with `no space left on device`. Its hint is `go clean -cache`. See [`doctor.minFreeDiskPercent`](/rota/docs/usage/configuration/#doctorminfreediskpercent).
+`agent sessions` warns about a live agent left in a slot worktree after its round ended,
+outside the current roster, or under a different session handle than the registry records.
+Each warning names the slot, the session's age and the host terminal to open and exit or close.
+Doctor never ends a session. A parked worker between issues stays quiet while its round is
+running, it is in that round's roster and its live session matches the recorded handle.
+This check reads the main checkout's registry even from a linked worktree. It matches host
+agents to worktrees by working directory, using the same rule as reap. Doctor and reap
+recognize sessions by the command basename or an element of the executable or launch
+path, so native Claude sessions named after their version are recognized too. Ordinary
+open-file paths do not identify a session. Related session processes in the same
+worktree count as one session: a wrapper and its native child use the topmost
+session ancestor's age. Unrelated sessions remain ambiguous and report `warn`.
+An unnamed process in a slot worktree makes
+the check report `warn`, even if the host lists no agent there.
+
+Ages come from the start times in the shared process table used by reap. Linux converts
+clock ticks since boot using uptime and `getconf CLK_TCK`; macOS uses the table's `ps`
+start timestamps. If the host, process table or age time base is unavailable, or a session's process and age
+cannot be associated unambiguously, it reports `warn` with a retry hint. A bad `round.*` value does not hide this scan: without settings every registered slot counts as part of the round. It adds no line for healthy sessions.
+On macOS this uses reap's full `lsof` scan, so checking sessions may take longer than `ps` alone.
+
+`disk` also appears only when something is wrong. When the free share of the volume holding the project (else the working directory) is under `doctor.minFreeDiskPercent` (default 10; `0` turns it off), doctor prints `warn disk`, which never fails the run, and its hint names what rota left behind that would give space back: temp dirs a smoke, gate or review run leaked (`rota-smoke.*`, `rota-gate-tmp.*`, `rota-review-<digits>` in the system temp dir, named only when that dir is on the same volume as the low one; preview with `rota reap --kind systmp`, `--apply` to remove), entries older than 1h under the project temp root (`.rota/tmp/`; preview with `rota reap --kind tmp`, `--apply` to remove) and scratch worktrees whose directory is gone (preview with `rota reap --kind worktree --prunable`, `--apply` to remove only those checkouts). It also counts processes left running in rota-owned paths after their parent died, by the `process` kind's rule (preview with `rota reap --kind process`). Doctor suggests `rota reap --apply --kind process` only when process cleanup is available; without `/proc` (such as on macOS), it reports the count as listed only because reap cannot safely end those processes. Outside a rota project or Git repository, doctor still counts leaked system temp dirs on that volume but asks you to inspect them manually; it gives no reap command that would refuse there. An invalid registry or round config also suppresses cleanup commands until repaired. `rota reap` lists the rest of the stale scratch worktrees. `go-cache-disk` is the same warning for the volume holding the Go build cache (`go env GOCACHE`), under the same threshold; a full cache volume fails a gate with `no space left on device`. Its hint is `go clean -cache`. See [`doctor.minFreeDiskPercent`](/rota/docs/usage/configuration/#doctorminfreediskpercent).
 
 If the leftover scan cannot check a root, its diagnostic appears alongside the disk advice. When no reclaimable entries are found, the hint keeps the advice to free space before a round and names `doctor.minFreeDiskPercent`. For example, a project temp root without rota's ownership `.gitignore` produces a warning without being labeled reclaimable space.
 
@@ -77,8 +104,9 @@ Run it before `rota round start`, and again after changing accounts, hooks or th
 
 ## rota reap
 
-Rounds leave behind merged branches, worktrees no slot owns, tabs with no agent in them, and a
-lease whose orchestrator died. `rota reap` finds them.
+Rounds leave behind merged branches, worktrees no slot owns, tabs with no agent in them, a
+lease whose orchestrator died, and processes (test runners, headless browsers, dev servers) that
+outlived the worker or gate run that started them. `rota reap` finds them.
 
 In a linked worktree, `rota reap` and doctor's leftover hints act on the main checkout when it has
 `.rota/`: its slot registry, round config, worktree list and temp root. The result is the same as from
@@ -87,7 +115,8 @@ slot owns, removes that worktree, which is your shell's current directory.
 
 ```sh
 rota reap                          # preview: list candidates, delete nothing
-rota reap --apply                  # delete the candidates that hold no work
+rota reap --apply                  # remove unheld candidates; only list processes
+rota reap --apply --kind process   # explicitly end unheld orphaned processes
 rota reap --kind worktree --prunable # preview only missing scratch checkouts
 rota reap --kind branch,lease      # only these kinds
 ```
@@ -97,7 +126,10 @@ steps on stderr before it starts (`rota reap: walking the project temp root`). T
 read once per preview. `--apply` reads it again after the listing and shares that read across removals for up to 30
 seconds, re-reading for any entry written since; every 100 removals it prints `rota reap: removed <n> of <total> candidates`.
 
-The default is a preview (`warning: preview only; pass --apply`). `--apply` needs no `--confirm`,
+The default is a preview (`warning: preview only; pass --apply`). A bare `rota reap --apply`
+still only lists process candidates and prints `rota reap --apply --kind process` as the step
+that ends them. Processes end only when `process` is explicitly named in `--kind` (alone or
+in a comma-separated list). `--apply` needs no `--confirm`,
 because everything it deletes is proven unowned and merged, and anything holding work is skipped.
 A bare `rota reap --apply` (no `--kind`) also deletes in the system temp dir: the `systmp` kind removes
 your own leaked smoke, gate and review dirs there. Pass `--kind` to leave it out.
@@ -106,8 +138,17 @@ your own leaked smoke, gate and review dirs there. Pass `--kind` to leave it out
 do not affect the result. Without it, reap discovers all kinds in the order below. Every request
 still reads the registry, round status and worktree list to establish ownership before discovery.
 
+After successful process or worktree removals, Apply discovers the selected dependent kinds
+again: `tmp` and `systmp` after processes, plus `branch` after worktrees. A single
+`rota reap --apply --kind process,systmp,worktree,branch` can therefore end an orphan,
+remove its old temp dir, remove an idle worktree and delete its merged branch.
+Holds are checked again against fresh discovery; a live process outside the orphan set
+still keeps its dir. The `candidates` list describes the initial preview; `reaped` also
+includes candidates freed and discovered during Apply. Failed removals are not retried.
+
 | Kind | A candidate is | Deletable when |
 |---|---|---|
+| `process` | a process of yours whose parent is gone (its parent is pid 1 or your `systemd --user` manager; a herdr, herdr-core or tmux server parent counts as alive; under the manager, the process's cgroup decides: the unit is the first `.service` or `.scope` below `user@<uid>.service`; a `.scope` unit or the terminal host's own unit (`herdr-core.service`, or the unit a tmux or herdr server runs in) marks an orphan, any other unit or a cgroup that cannot be read is held as a possible user service, and a held service counts as a live process using its root) and that uses a path in a rota-owned root: a `.worktrees/<name>` checkout, an entry of the project temp root, or a `systmp` run dir. Ownership comes from the process table and those paths, never from a process name: a name only ever protects. A process with a Claude, Codex or OpenCode session or a terminal host server as itself, an ancestor or a descendant is never listed (a session counts by its command name or by an executable path or `argv[0]` that names the harness, so a Claude session renamed after its version still protects its line; so does any process whose name cannot be read), nor is the running `rota` or any of its ancestors. Listed with its pid, start time and how many descendants go with it | held while a host agent works in its root, its root is a checkout the `worktree` kind keeps (locked, on a park or base branch, or held by a registered slot), another live process (outside the orphan trees of that root) uses the root, or the root is a temp entry under an hour old. Only `--apply` with `process` explicitly named in `--kind` checks it again and sends SIGTERM to it and each descendant by pid, waits up to 5 seconds, and sends SIGKILL only to a survivor that is still the same process (pid and start time, read again; one whose start time cannot be read gets no signal) and still a candidate. When the process table, the parents or the host cannot be read, the kind lists nothing and says why. On macOS it lists but never ends a process: `ps` start times are too coarse to tell a reused pid. When explicitly selected for apply, processes run first; selected temp kinds are discovered again after they end |
 | `worktree` | a `.worktrees/<name>` checkout with no live owner, or one git marks prunable | it holds no work |
 | `branch` | a local `<agent>/<issue>-slug` branch checked out nowhere and owned by no registered slot | it is reachable from the base or `origin/<base>`, proven from git alone |
 | `tab` | a herdr tab inside `.worktrees/` whose panes run only plain shells | always (tmux has no agent state, so it yields none) |

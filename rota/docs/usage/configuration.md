@@ -6,9 +6,9 @@ permalink: /rota/docs/usage/configuration/
 source: docs/usage/configuration.md
 ---
 {% raw %}
-All settings live in [`.rota/config.json`](/rota/docs/reference/rota-folder/). Run `rota config show` to list every key with its value and source, `rota config set <key> <value>` to change one (positional arguments), and `rota config unset <key>` to remove one so it falls back to its default. `rota init` fills any missing required project key with its default (see [Scopes](#scopes-which-file-a-key-belongs-in)). Don't hand-edit the file. `rota config save-global` merges this project's `config.json` keys (not `config.local.json`; without `rota.version`, `git.baseBranch`, `umbrella.enabled` and `round.role`) into `config.json` in the rota config dir, keeping the global keys the project does not set (see [the global config dir](#the-global-config-dir)), beside `connections.json`. The global file is a runtime layer: values resolve as schema default < global < `.rota/config.json` < `.rota/config.local.json`, so a value set once applies to every project that does not set that key, and `rota config show` reports `global` as its source (a key the project overrides also carries the global value in `--json`, as `global`). `rota config show --global`, `set --global` and `unset --global` read and write the global file itself, from any directory and with no project; in your home directory (no `.rota/` there or above) they do so without `--global`, and `config set` says `global:` in its output. A project-owned key is refused there. `rota config unset <key>` drops a project override so the key inherits the global value again. The project-owned keys (`rota.version`, `git.baseBranch`, `umbrella.enabled`) and the local-only `round.role` are never read from it. Save-global and setup silently skip these keys; `set --global round.role` refuses and directs you to `.rota/config.local.json`. A missing file changes nothing; a corrupt one warns and is skipped (every write to it, `set --global`, `save-global` and setup's save offer included, refuses with exit 5 and leaves the file as it is), and `rota config fill` then writes no defaults (so they are not pinned over the repaired global) while `rota config check` names the corrupt global. `rota init` and `rota setup` do not copy global values into the new `config.json`; the project inherits them, and `rota setup` offers each as the question's default. Interactive `rota setup` ends by offering to save its answers there: all of them when no global file exists yet, later only those that differ from it, merged into the file. `--yes`, `--set` and runs without a terminal never ask; `rota setup --save-global` saves the same answers without asking.
+All settings live in [`.rota/config.json`](/rota/docs/reference/rota-folder/). Run `rota config show` to list every key with its value and source, `rota config set <key> <value>` to change one (positional arguments), and `rota config unset <key>` to remove one so it falls back to its default. `rota init` fills any missing required project key with its default (see [Scopes](#scopes-which-file-a-key-belongs-in)). Don't hand-edit the file. `rota config save-global` merges this project's `config.json` keys (not `config.local.json`; without `rota.version`, `git.baseBranch`, `umbrella.enabled` and `round.role`) into `config.json` in the rota config dir, keeping the global keys the project does not set (see [the global config dir](#the-global-config-dir)), beside `connections.json`. The global file is a runtime layer: values resolve as schema default < global < `.rota/config.json` < `.rota/config.local.json`, so a value set once applies to every project that does not set that key, and `rota config show` reports `global` as its source (a key the project overrides also carries the global value in `--json`, as `global`). `rota config show --global`, `set --global` and `unset --global` read and write the global file itself, from any directory and with no project; in your home directory (no `.rota/` there or above) they do so without `--global`, and `config set` says `global:` in its output. A project-owned key is refused there. `rota config unset <key>` drops a project override so the key inherits the global value again. The project-owned keys (`rota.version`, `git.baseBranch`, `umbrella.enabled`) and the local-only `round.role` are never read from it. Save-global and setup silently skip these keys; `set --global round.role` refuses and directs you to `.rota/config.local.json`. A missing or blank global file supplies no values; a blank file accepts writes as an empty object. A corrupt one warns and is skipped (every write to it, `set --global`, `save-global` and setup's save offer included, refuses with exit 5 and leaves the file as it is), and `rota config fill` then writes no defaults (so they are not pinned over the repaired global) while `rota config check` names the corrupt global. `rota init` and `rota setup` do not copy global values into the new `config.json`; the project inherits them, and `rota setup` offers each as the question's default. Interactive `rota setup` ends by offering to save its answers there: all of them when no global file exists yet, later only those that differ from it, merged into the file. `--yes`, `--set` and runs without a terminal never ask; `rota setup --save-global` saves the same answers without asking.
 
-Allowed values and option labels of each key are in [Configuration options](/rota/docs/reference/config-options/). `config set` checks integer ranges before writing: for example, `round.slots 0` and `orchestrator.usageThreshold 500` are usage errors (exit 2). A refused value leaves the config unchanged.
+Allowed values and option labels of each key are in [Configuration options](/rota/docs/reference/config-options/). `config set` checks integer ranges before writing: for example, `round.slots 0` and `orchestrator.usageThreshold 500` are usage errors (exit 2). Integer settings without a specific upper limit share a ceiling of 1,073,741,824, including the test-audit thresholds, `change.smallBelow` and the external-knowledge TTL and size limits. A refused value leaves the config unchanged.
 
 Default config (what `rota init --no-blocks` writes in a fresh repo; `rota.version` is stamped with the release that wrote it):
 
@@ -179,7 +179,8 @@ with process incarnations, including an explicit empty list after all observed
 processes are gone. Only launch can establish the initial observation; cleanup
 and polling refuse to reconstruct missing history from a PID file. Core keeps
 its existing compatibility rule: legacy bare PIDs count only when independently
-observed in the live terminal's tree.
+observed in the live terminal's tree. Core and Orca reject an empty bare array
+(`[]`) as unreadable evidence; only the versioned record can prove an empty tree.
 
 **`process table unreadable …; descendants unknown`:** rota cannot capture a
 complete process tree. Cleanup refuses before closing the session, so its
@@ -431,7 +432,53 @@ either command before merging with `<key> must be a list of strings`, even
 when that tier would not run. Missing or null values keep their defaults;
 blank entries are ignored.
 
+### Failed-test retries
+
+`test.rerunTests.go`, `test.rerunTests.playwright` and
+`test.rerunTests.vitest` are command templates, each empty by default. Set the
+ones your project can run independently, including any required setup:
+
+```sh
+rota config set test.rerunTests.go 'go test -count=1 {packages} -run {tests}'
+rota config set test.rerunTests.playwright 'pnpm exec playwright test {tests}'
+rota config set test.rerunTests.vitest 'pnpm exec vitest run {tests}'
+```
+
+The local gate and train use these templates for their retry after a command
+fails with named assertion failures. The selector expands:
+
+- Go: `{tests}` to one shell-quoted `-run` regex of deduplicated top-level test
+  names (`TestParent/subtest` selects `TestParent`); `{packages}` to the failed
+  packages from Go's `FAIL` package lines.
+- Playwright list reporter: `{tests}` to single-quoted `file:line` selectors,
+  dropping the project prefix and column. For example,
+  `[chromium] › tests/a.spec.ts:12:3 › title` selects `'tests/a.spec.ts:12'`.
+- Vitest: `{tests}` to deduplicated, single-quoted test file paths. Selection
+  runs each whole file, including its other tests.
+
+Every failed runner in a command's output must have a usable template and
+selectors; otherwise rota retries the original full command. `node --test`
+keeps the full retry. Narrowing also requires a final recognised runner summary;
+Vitest unhandled errors, Playwright errors outside tests, and output from a later
+non-test step keep the full retry. Go output must end in its own `FAIL` summary.
+These keys do not change retry eligibility: output with
+no named failures, or initial build, setup, timeout or other infrastructure
+failures, does not become eligible for a retry.
+
+All narrow commands passing makes the verdict green with a `FLAKY` note ending
+`(narrow retry)`. A narrow retry with another named assertion failure stays red
+without a full rerun. If it instead fails with infrastructure output or no named
+assertion failure, rota falls back to the full command. Full recoveries end the
+note with `(full retry)`. The flake ledger records `retryScope` as `narrow` or
+`full`; older entries without it read as `full`. A test that fails only beside
+other tests may pass a narrow retry, so the scope records how it recovered.
+
 ### Train rerun selection
+
+The train shares the failed-test selector with gate retries for its alone-runs
+and bisect. Narrowed passes retain the train's full-run confirmation before a
+flake verdict or landing.
+`test.vacuousCommand` narrows train re-runs only, as the Go fallback when `test.rerunTests.go` is empty.
 
 `test.rerunCheck` holds a command that runs one failed check alone, using
 `{check}` for the id reported by the gate. `test.goCheck` names the Go check in
@@ -442,8 +489,8 @@ calls its Go check `unit`, set:
 rota config set test.goCheck unit
 ```
 
-With `test.rerunCheck` set, that check can use `test.vacuousCommand` to select
-the failing Go tests when no other failed check is left unselected. An unknown
+With `test.rerunCheck` set, that check can use `test.rerunTests.go` (or its
+`test.vacuousCommand` fallback) to select the failing Go tests when no other failed check is left unselected. An unknown
 check name or missing Go test names keeps the full command. See
 [train diagnosis](/rota/docs/usage/parallel-rounds/) for the log markers and full-run confirmation.
 
@@ -455,10 +502,21 @@ A known-red or flaky test may be passed over by the merge gate and the merge tra
 [{"test": "TestFlaky", "owner": "dana", "receipt": "#378", "expires": "2026-11-01"}]
 ```
 
-- `test`: the top-level Go test name, as `go test` prints it on its `--- FAIL: <name>` line. Its subtests are covered by it. A subtest name (one with `/`) is a malformed entry.
+- `test`: the top-level Go test name, as `go test` prints it on its `--- FAIL: <name>` line (its subtests are covered), or the exact failure name from Playwright's list reporter, Vitest's default reporter, or `node --test` (TAP/spec). JS names include any file and project prefix printed in the failure heading, for example Vitest's `checkout.test.ts > pays`. A name containing `/` remains a malformed entry. A test whose failure heading contains `/`, such as Playwright's `[desktop] › tests/visual/quests.spec.ts:1:1 › opens`, cannot be excused by a ledger entry; removing the directory path from the entry will not match the heading.
 - `owner`: who fixes it. `receipt`: the issue or PR tracking the fix. `expires`: `YYYY-MM-DD` (valid through the end of that day, UTC) or an RFC 3339 time. All four are required.
 
-`rota worker gate` and `rota worker train` read the file from the base before merging. A `test.full` or `test.e2e` command that fails still passes the verify when every test it names has an unexpired entry; the result lists them under `excluded`. A failing test with no entry fails as before, and so does a failure the output does not name (a build error, a panic, a timeout) or output that does not end in go test's own `FAIL` line (a later step of the same command failed). Once an entry expires the gate and the train fail with `verify-failed` and nothing lands, naming the test, owner and receipt, whether or not the test still fails: fix the test, or renew the entry in a reviewed commit. A malformed entry is exit 2. `rota test ledger check` reports expired and malformed entries without running anything. The ledger applies to the local run, not to `test.fullWhere ci`, where CI decides.
+`rota worker gate` and `rota worker train` read the file from the base before merging. A `test.full` or `test.e2e` command that fails still passes the verify when every test it names has an unexpired entry; the result lists them under `excluded`. Go output must end in its own `FAIL` summary; JS output must contain named failures and the reporter's failed summary. A failing test with no entry fails as before, as do unrecognised output and known build, panic, timeout or infrastructure errors. Once an entry expires the gate and the train fail with `verify-failed` and nothing lands, naming the test, owner and receipt, whether or not the test still fails: fix the test, or renew the entry in a reviewed commit. A malformed entry is exit 2. `rota test ledger check` reports expired and malformed entries without running anything. The ledger applies to the local run, not to `test.fullWhere ci`, where CI decides.
+
+The infrastructure check also applies to Go exclusions: even a known-red Go test is not excused when its output contains `permission denied`, `killed`, `i/o timeout` or `context deadline exceeded`.
+
+### Command output
+
+Local gate, train and `rota test run` commands keep up to 4 MiB of combined
+stdout and stderr per command. Extra output is discarded and the captured output
+ends with `[output truncated at 4 MiB]`. If a command times out or is cancelled,
+its log keeps the output captured so far, followed by `[timed out: ...]`; the
+shell runner reports exit 124. A command that also hit the cap shows the
+truncation marker before the timeout line.
 
 ### test.isolate
 
@@ -591,7 +649,7 @@ How deep a review `/rota-ship` runs before integrating.
 ```
 
 - `default`: `full`, `light` or `none`; `full` when omitted.
-- `lightBelow`: a diff of fewer changed lines (added plus deleted, against the base) than this gets `light`. It only lowers a `default` of `full`. `0` or omitted turns it off.
+- `lightBelow`: a diff of fewer changed lines (added plus deleted, against the base) than this gets `light`. It only lowers a `default` of `full`. A diff containing a binary or `-diff` attribute entry has an unknown line count and never qualifies for this size rule. `0` or omitted turns it off.
 - `labels`: a label on the item's issue or PR maps to a depth and beats the size rule, so `risk:high` forces `full` on a small diff. `best-of:2` and `partial-slice` are ordinary labels here. When several labels match, the strictest depth wins. A label that maps to `none` is final: the rules below never lift it.
 - `paths`: a glob maps (the shared glob rule: `*` within a segment, `**` as a whole segment for any number of directories, no leading `/`, no braces, no empty segment except one trailing `/` for a directory) to the least depth a changed path matching it gets; the strictest match wins and it never lowers a depth.
 - `scopeDrift`: `true` when omitted. A diff that touches files the issue never named (its `## Files` entries and the path entries of its `## Touches`) resolves `full`, and the reason lists them. A directory entry (`internal/gate`, with or without `/` or `/**`) covers the files under it. Support files do not count as drift: a `_test.go` file in the directory of a declared file or under a declared directory, and anything matching `supportPaths`. An issue that declares neither section has no set to drift from. `false` turns the rule off.
@@ -651,6 +709,8 @@ A glob uses `*` within one path segment and `**` as a whole segment for any dire
 In `change.*`, a trailing `/` marks a directory and acts like `/**`: `internal/gate/` covers files directly inside it and in nested directories. Without `/`, a bare directory name stays an exact path: `internal/gate` does not cover `internal/gate/gate.go`.
 
 `rota worker gate` and `rota worker train` apply the tier. With `test.docs` set, a docs change runs it in place of `test.full` and `test.e2e`; with `test.small` set, a small change runs that instead. An empty list for the tier runs `test.full` and `test.e2e` as before. The note `GATE-TIER <slot|train> — <tier> (<reason>); ran test.docs; skipped test.full, test.e2e` says what happened, and `--json` adds `tier`, `tierReason` (gate only) and `skipped`. A train classifies the union of its members' files with their changed lines summed, and never goes below a member's own tier, so one `full` member makes the whole train `full` and three 90-line members under `smallBelow: 100` are `full` together.
+
+Integration trains always select `full`, even when every member is docs-only: the integration branch can hold fix commits and base changes outside the members' diffs.
 
 The gate saves nothing until `test.docs` or `test.small` is set: a tier with an empty list runs `test.full`. The docs tier sets review depth `none` by default, even under `ship.review: "full"`. `skills/**` is deliberately `full` in this repo: skills are embedded in the binary and read by tests, so a skill edit is code.
 

@@ -49,6 +49,10 @@ rota hook install --wrap-statusline    # when you already have a statusLine
 - a statusline (`rota statusline dump`).
 
 Hook entries end in `# rota-hook`, so a second run updates them instead of stacking copies.
+If an event already has several rota hook entries (ending in `# rota-hook`) in the selected
+settings file, reinstall keeps the first entry that already runs the current command,
+preserving its executable path. If none is current, it repairs the first entry.
+Other rota copies are removed. Your own hooks are not touched.
 `--scope project` writes `.claude/settings.json` (committed); `--scope user` writes your Claude config dir.
 
 ### Your own statusline keeps working
@@ -276,7 +280,13 @@ for one limit. Past that the entry is `failed` and the loop posts an escalation 
 `orchestrator.escalateIssue`, or raises a host notification when that is unset.
 
 Stop the watcher with Ctrl-C or SIGTERM. The waiting entries stay waiting, and the next watcher resumes
-any whose reset has already passed.
+any whose reset has already passed and whose recipient still matches.
+
+A worker wait belongs to its assignment attempt, issue, terminal handle, pane, account and harness.
+Reusing a slot for other work does not send the old prompt to that worker or carry over the old wait,
+failure quiet period or resume count. Older worker log entries without this identity remain readable
+but cannot resume a worker. Retired waits still count as cooling evidence for their original account
+until its reset.
 
 ### The log
 
