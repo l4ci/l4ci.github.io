@@ -1,0 +1,26 @@
+---
+layout: null
+sitemap: false
+---
+{%- assign guides = site.pages | where: "layout", "rota/doc" | sort: "url" -%}
+[
+{%- for guide in guides -%}
+  {%- unless forloop.first -%},{%- endunless -%}
+  {"url":{{ guide.url | jsonify }},"title":{{ guide.title | jsonify }},"summary":{{ guide.description | jsonify }},"sections":[
+  {%- assign html = guide.content -%}
+  {%- if html contains "{% raw" -%}{%- assign html = html | markdownify -%}{%- endif -%}
+  {%- assign headings = html | split: '<h' -%}
+  {%- assign first = true -%}
+  {%- for part in headings offset:1 -%}
+    {%- assign tag = part | split: '>' | first -%}
+    {%- if tag contains 'id="' -%}
+      {%- assign id = tag | split: 'id="' | last | split: '"' | first -%}
+      {%- assign label = part | split: '</h' | first | remove_first: tag | remove_first: '>' | strip_html | strip -%}
+      {%- unless first -%},{%- endunless -%}
+      [{{ id | jsonify }},{{ label | jsonify }}]
+      {%- assign first = false -%}
+    {%- endif -%}
+  {%- endfor -%}
+  ]}
+{%- endfor -%}
+]

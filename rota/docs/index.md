@@ -1,36 +1,41 @@
 ---
 layout: rota/doc
 title: "rota documentation"
-description: "Run several coding agents in parallel, across your accounts, with reviews and checks before changes merge."
+description: "Run coding agents in parallel on separate issues. One session coordinates the workers, brings you questions and checks each change against the latest base…"
 permalink: /rota/docs/
 source: docs/README.md
 ---
 {% raw %}
-Run several coding agents in parallel, across your accounts, with reviews and checks before changes merge.
+Run coding agents in parallel on separate issues. One session coordinates the workers, brings you questions and checks each change against the latest base branch.
 
-To install rota and set up your project, paste this into your coding agent:
-
-```text
-Install rota and set it up in this project. Follow https://raw.githubusercontent.com/l4ci/rota/main/install.md
-```
-
-Alternative: [Homebrew](/rota/docs/reference/installation/#homebrew) · [curl](/rota/docs/reference/installation/#install-script) · [Claude Plugin](/rota/docs/reference/installation/#-plugin-marketplace) · [Codex Plugin](/rota/docs/reference/installation/#codex) · [More](/rota/docs/reference/installation/).
+**New to rota?** Follow [your first parallel round](/rota/docs/getting-started/) from two issues to a checked merge. If you already have a project set up, [run a preflight check](/rota/docs/usage/doctor-and-reap/#rota-doctor) or [troubleshoot a stalled round](/rota/docs/troubleshooting/).
 
 ### Start
 
-- [Get started](/rota/docs/getting-started/): install, set up your project and start a round from your coding agent.
-- [Worker setup](/rota/docs/first-round/): harnesses, accounts and the checks for your first round.
-- [Behind the scenes](/rota/docs/how-it-works/): the orchestrator, CLI commands and worker sessions.
-- [Videos](/rota/docs/videos/): short episodes about why rota exists and how to use it.
+- [Your first round](/rota/docs/getting-started/) — Choose two issues, start the workers and follow their pull requests.
+- [Install rota](/rota/docs/install/) — Install through your agent, Homebrew or the shell.
+- [Worker setup](/rota/docs/first-round/) — Connect a tracker, configure accounts and choose who approves merges.
+- [How it works](/rota/docs/how-it-works/) — Follow one issue through the orchestrator, worker and merge gate.
 
-### Understand the checks
+### Run a project
 
-- [How changes are checked](/rota/docs/agent-mistakes/): safeguards against common agent mistakes and what they cannot guarantee.
+- [Parallel rounds](/rota/docs/usage/parallel-rounds/) — Assign work, answer questions and control merges.
+- [Unattended rounds](/rota/docs/usage/unattended-rounds/) — Handle usage limits and session restarts.
+- [Review and checks](/rota/docs/agent-mistakes/) — See which mistakes the gate catches and where you still need judgment.
+- [Walkthroughs](/rota/docs/walkthroughs/) — Follow a new project or bring rota into an existing repository.
+- [Videos](/rota/docs/videos/) — Watch a round and see the decisions behind it.
 
-### Look something up
+### Reference
 
-- [Reference](/rota/docs/reference/): accounts, configuration, workflows and every command.
-- [Skills](/rota/docs/skills/): a quick reference for every skill.
-- [FAQ](/rota/docs/faq/): common questions about agents, costs and setup.
-- [Troubleshooting](/rota/docs/troubleshooting/): setup failures, missing tests and work that stops moving.
+- [All guides](/rota/docs/reference/) — Browse every guide by topic.
+- [Skills](/rota/docs/skills/) — Find a skill by the job you want to do.
+- [CLI commands](/rota/docs/reference/cli-helpers/) — Look up commands, flags and exit codes.
+- [Configuration](/rota/docs/reference/config-options/) — Check defaults and choose project or machine settings.
+- [Installation options](/rota/docs/reference/installation/) — Install plugins, verify a release or update rota.
+
+### Get help
+
+- [Troubleshooting](/rota/docs/troubleshooting/) — Recover from missing checks, failed setup or stalled work.
+- [Doctor and cleanup](/rota/docs/usage/doctor-and-reap/) — Inspect your environment and remove leftovers after a round.
+- [FAQ](/rota/docs/faq/) — Check platform support, costs and account requirements.
 {% endraw %}

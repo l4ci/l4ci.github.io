@@ -4,19 +4,19 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     {% if page.permalink == "/rota/" %}
-    <title>rota · orchestrate multiple coding harnesses in parallel</title>
+    <title>rota · Run coding agents in parallel</title>
     {% else %}
     <title>{{ page.title | strip_html }} · rota docs</title>
     {% endif %}
     <meta name="description" content="{{ page.description | default: 'Run coding agents in parallel across tasks and accounts, with reviews and configured checks before merging.' | strip_html | escape }}">
-    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#080808" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#faf9f5" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#161815" media="(prefers-color-scheme: dark)">
     <link rel="canonical" href="{{ site.url }}{{ page.url }}">
     {% assign is_landing = false %}{% if page.permalink == "/rota/" %}{% assign is_landing = true %}{% endif %}
     {% assign desc = page.description | default: 'Run coding agents in parallel across tasks and accounts, with reviews and configured checks before merging.' | strip_html | escape %}
     {% assign og_image = site.url | append: '/rota/assets/og-image.png' %}
     {% assign og_alt = 'rota: run coding agents in parallel' %}
-    {% if is_landing %}{% assign og_title = 'rota · orchestrate multiple coding harnesses in parallel' %}{% else %}{% capture og_title %}{{ page.title | strip_html }} · rota docs{% endcapture %}{% endif %}
+    {% if is_landing %}{% assign og_title = 'rota · Run coding agents in parallel' %}{% else %}{% capture og_title %}{{ page.title | strip_html }} · rota docs{% endcapture %}{% endif %}
     <meta property="og:site_name" content="rota">
     <meta property="og:locale" content="en_US">
     <meta property="og:title" content="{{ og_title | escape }}">
@@ -67,30 +67,45 @@
     <link rel="icon" href="/rota/assets/favicon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/rota/assets/apple-touch-icon.png">
     <link rel="stylesheet" href="/rota/assets/fonts/fonts.css">
-    <link rel="stylesheet" href="/rota/assets/rota.css?v=2">
-    <link rel="stylesheet" href="/rota/assets/entry.css?v=16">
-    {% if is_landing %}<link rel="stylesheet" href="/rota/assets/round-example.css?v=6">{% endif %}
+    <link rel="stylesheet" href="/rota/assets/rota.css?v=3">
+    <link rel="stylesheet" href="/rota/assets/entry.css?v=17">
+    {% if is_landing %}<link rel="stylesheet" href="/rota/assets/home.css?v=1">{% endif %}
+    {% if page.url == "/rota/examples/" %}<link rel="stylesheet" href="/rota/assets/round-example.css?v=6">{% endif %}
     <script>
-      try { var t = localStorage.getItem("rota-theme"); document.documentElement.dataset.theme = t === "light" ? "light" : "dark"; } catch (e) { document.documentElement.dataset.theme = "dark"; }
+      try { var t = localStorage.getItem("rota-theme"); document.documentElement.dataset.theme = t === "dark" || t === "light" ? t : (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); } catch (e) { document.documentElement.dataset.theme = "dark"; }
     </script>
     {% capture rota_ascii %}{% include rota/ascii.txt %}{% endcapture %}
     <script>console.info("%c" + {{ rota_ascii | rstrip | jsonify }}, "color: #f0883e; font-family: monospace;");</script>
-    <script src="/rota/assets/rota.js?v=5" defer></script>
+    <script src="/rota/assets/rota.js?v=6" defer></script>
+    <script src="/rota/assets/search.js?v=1" defer></script>
   </head>
   <body class="{{ page.body_class | default: 'is-doc' }}">
-    {% if is_landing %}<div class="landing-surface">{% endif %}
+    {% include rota/icons.svg %}
     <a class="skip" href="#main">Skip to content</a>
     <header class="masthead">
       <a class="brand" href="/rota/" aria-label="rota home">{% include rota/icon.svg %}<span class="wordmark">rota</span></a>
       <nav class="topnav" aria-label="Site">
-        <a href="/rota/docs/getting-started/"{% if page.url == '/rota/docs/getting-started/' %} aria-current="page"{% endif %}>Start</a>
-        <a href="/rota/docs/"{% if page.url contains '/rota/docs/' and page.url != '/rota/docs/getting-started/' %} aria-current="page"{% endif %}>Docs</a>
-        <a href="https://github.com/l4ci/rota">GitHub</a>
+        <a href="/rota/docs/"{% if page.url contains '/rota/docs/' %} aria-current="page"{% endif %}>Docs</a>
+        <a href="/rota/examples/"{% if page.url == '/rota/examples/' %} aria-current="page"{% endif %}>Examples</a>
+        <button type="button" class="search-open" aria-label="Search docs" aria-haspopup="dialog" hidden>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+          <span>Search docs</span><kbd>/</kbd>
+        </button>
+        <a class="source" href="https://github.com/l4ci/rota" aria-label="GitHub"><svg width="20" height="20" aria-hidden="true"><use href="#i-github"/></svg><span>GitHub</span></a>
         <button class="theme-toggle" type="button" aria-label="Switch colour theme">
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.75a6.25 6.25 0 0 1 0 12.5z" fill="currentColor"/></svg>
         </button>
       </nav>
     </header>
+    <dialog class="search-dialog" aria-label="Search documentation">
+      <div class="search-bar">
+        <input aria-label="Search docs" autofocus type="search" placeholder="Search guides, commands and skills" autocomplete="off">
+        <button type="button" class="search-close">Close</button>
+      </div>
+      <p class="search-count" role="status"></p>
+      <ul class="search-results"></ul>
+      <p class="search-help">↑ ↓ to navigate · Enter to open · Esc to close</p>
+    </dialog>
     {{ content }}
     <footer class="colophon">
       <div class="colophon-inner">
@@ -103,11 +118,5 @@
         </p>
       </div>
     </footer>
-    {% if is_landing %}
-    </div>
-    <div class="ascii-reveal" aria-hidden="true">
-      <div class="closing-ascii"><pre>{% include rota/ascii.txt %}</pre></div>
-    </div>
-    {% endif %}
   </body>
 </html>

@@ -8,15 +8,17 @@ description: Situations you meet while working with coding agents, and the rota 
 <main id="main" class="examples">
   <div class="eg-head">
     <h1>Examples</h1>
-    <p class="band-intro">Each example is a situation and the skills rota reaches for in it. Every step shows what you type and what the agent prints.</p>
+    <p class="band-intro">Step through a round with three workers, or pick a workflow to see the prompts and replies.</p>
     <nav aria-label="Examples">
       <ul class="eg-jump">
+        <li><a href="#round">Interactive round</a></li>
         {%- for c in site.data.rota.chains %}
         <li><a href="#{{ c.id }}">{{ c.title | escape }}</a></li>
         {%- endfor %}
       </ul>
     </nav>
   </div>
+  <div id="round">{% include rota/round-example.html %}</div>
   {%- assign skills = site.data.rota.skills %}
   {%- for c in site.data.rota.chains %}
   <section class="eg" id="{{ c.id }}" aria-labelledby="h-{{ c.id }}">
@@ -38,3 +40,4 @@ description: Situations you meet while working with coding agents, and the rota 
   </section>
   {%- endfor %}
 </main>
+<script src="/rota/assets/round-example.js?v=5" defer></script>

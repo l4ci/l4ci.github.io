@@ -238,75 +238,6 @@
       pageTerms.forEach(function (t) { prepTerm(t); tio.observe(t); });
     }
 
-    // Explorer: tabs pick a chain, steps pick a skill inside it.
-    document.querySelectorAll("[data-explorer]").forEach(function (ex) {
-      ex.classList.add("js");
-      var tabs = Array.prototype.slice.call(ex.querySelectorAll('[role="tab"]'));
-      var panels = tabs.map(function (t) { return document.getElementById(t.getAttribute("aria-controls")); });
-      var seen = false;
-
-      function showStep(panel, idx, animate) {
-        var steps = panel.querySelectorAll(".ex-step");
-        idx = Math.max(0, Math.min(steps.length - 1, idx));
-        panel._idx = idx;
-        steps.forEach(function (s, i) { s.hidden = i !== idx; });
-        panel.querySelectorAll("[data-goto]").forEach(function (b, i) {
-          b.setAttribute("aria-current", i === idx ? "step" : "false");
-          b.parentNode.classList.toggle("past", i < idx);
-        });
-        panel.querySelector("[data-prev]").disabled = idx === 0;
-        var nextBtn = panel.querySelector("[data-next]");
-        nextBtn.disabled = idx === steps.length - 1;
-        var term = steps[idx].querySelector("[data-term]");
-        prepTerm(term);
-        if (animate) play(term); else if (!term._token) { term._token = {}; term.querySelectorAll(".t-you, .t-line").forEach(function (p) { if (p.dataset.text) p.textContent = p.dataset.text; p.classList.add("on"); }); }
-      }
-
-      function select(i, focus) {
-        tabs.forEach(function (t, j) {
-          t.setAttribute("aria-selected", String(i === j));
-          t.tabIndex = i === j ? 0 : -1;
-          panels[j].hidden = i !== j;
-        });
-        if (focus) tabs[i].focus();
-        showStep(panels[i], 0, seen);
-      }
-
-      tabs.forEach(function (t, i) {
-        t.addEventListener("click", function () { select(i, false); });
-        t.addEventListener("keydown", function (e) {
-          var d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-          if (e.key === "Home") { e.preventDefault(); select(0, true); }
-          else if (e.key === "End") { e.preventDefault(); select(tabs.length - 1, true); }
-          else if (d) { e.preventDefault(); select((i + d + tabs.length) % tabs.length, true); }
-        });
-      });
-
-      panels.forEach(function (panel) {
-        panel.querySelectorAll("[data-goto]").forEach(function (b) {
-          b.addEventListener("click", function () { showStep(panel, +b.dataset.goto, true); });
-        });
-        panel.querySelector("[data-prev]").addEventListener("click", function () { showStep(panel, panel._idx - 1, true); });
-        panel.querySelector("[data-next]").addEventListener("click", function () { showStep(panel, panel._idx + 1, true); });
-      });
-
-      select(0, false);
-
-      // The first chain plays once, when the explorer comes into view.
-      if ("IntersectionObserver" in window) {
-        var eio = new IntersectionObserver(function (entries) {
-          if (!entries[0].isIntersecting) return;
-          eio.disconnect();
-          seen = true;
-          var cur = panels.find(function (p) { return !p.hidden; });
-          play(cur.querySelectorAll(".ex-step")[cur._idx].querySelector("[data-term]"));
-        }, { threshold: 0.35 });
-        eio.observe(ex);
-      } else {
-        seen = true;
-      }
-    });
-
     var diagrams = document.querySelectorAll("code.language-mermaid");
     if (diagrams.length) {
       diagrams.forEach(function (code) {
@@ -330,8 +261,13 @@
             lineColor: color("--muted"), fontSize: "13px"
           }
         });
-        m.default.run({ querySelector: ".mermaid" });
-      }).catch(function () {});
+        return m.default.run({ querySelector: ".mermaid" });
+      }).catch(function () {
+        // Keep the text readable even when the external renderer is unavailable.
+        document.querySelectorAll(".mermaid").forEach(function (diagram) {
+          diagram.style.whiteSpace = "pre-wrap";
+        });
+      });
     }
   });
 })();

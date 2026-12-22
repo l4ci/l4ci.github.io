@@ -1,68 +1,65 @@
 ---
 layout: rota/doc
 title: "Your first parallel round"
-description: "Install rota through your coding agent, confirm the project settings, then start a parallel round."
+description: "Start with two independent issues. By the end of this guide, you’ll have a worker on each issue and a way to check both changes before they merge."
 permalink: /rota/docs/getting-started/
 source: docs/getting-started.md
 ---
 {% raw %}
-Install rota through your coding agent, confirm the project settings, then start a parallel round.
+Start with two independent issues. By the end of this guide, you’ll have a worker on each issue and a way to check both changes before they merge.
 
 ## Bring a project and two tasks
 
-Use a git repository with a pushed base branch and two independent issues with clear acceptance criteria. For GitHub or GitLab PRs, have `gh` or `glab` installed and logged in.
+For this walkthrough, use a Git repository with a pushed base branch. Sign in with `gh auth login` for GitHub or `glab auth login` for GitLab. One agent account is enough.
 
-Open Claude Code or Codex in the project **inside herdr or tmux**. This lets rota launch separate worker sessions and use multiple accounts. [Worker setup](/rota/docs/first-round/) covers the one-time details.
+Pick issues with separate files and clear outcomes. For example, one worker could fix an empty CSV export and add a regression test. The other could document keyboard shortcuts in the help screen. If one change depends on the other, finish the first one before assigning the second.
+
+Open Claude Code or Codex in the repository **inside herdr or tmux** so rota can start separate worker sessions. [Worker setup](/rota/docs/first-round/) covers terminal hosts and additional accounts.
 
 ## Install rota
 
-Paste this into your coding agent, in the project:
+Paste this prompt into your agent in the project.
 
 ```text
 Install rota and set it up in this project. Follow https://raw.githubusercontent.com/l4ci/rota/main/install.md
 ```
 
-Alternative: [Homebrew](/rota/docs/reference/installation/#homebrew) · [curl](/rota/docs/reference/installation/#install-script) · [Claude Plugin](/rota/docs/reference/installation/#-plugin-marketplace) · [Codex Plugin](/rota/docs/reference/installation/#codex) · [More](/rota/docs/reference/installation/).
-
-Reopen your agent session if the new skills are not visible.
+Prefer a shell? Use [Homebrew or the install script](/rota/docs/install/). Reopen your agent session if the new skills are missing.
 
 ## Set up the project
 
-If installation already confirmed your project settings, skip to [starting the round](#start-the-round). To review or tune them, use:
+If you still need to choose settings, run `/rota-init` in Claude Code or `$rota-init` in Codex. Confirm the issue tracker, the worker agents and the command that checks your project. Choose a command you’ve seen run real tests.
 
-```text
-/rota-init
+If the project has no tests, choose **leave for later**. The orchestrator revisits verification at the next round start. You can add tests with the first change and must agree on checks before merging. See [starting without tests](/rota/docs/first-round/#starting-without-tests).
+
+**Decide who can merge.** A passing gate merges automatically by default. To require [your approval on every PR](/rota/docs/usage/parallel-rounds/#merge-approval), run this in the repository before starting.
+
+```sh
+rota config set ship.mergeApproval all
 ```
 
-In Codex, type `$rota-init`.
-
-The skill reads the project and proposes settings for you to confirm: where the issues live, which agents to use and how to check changes. It also initializes a project that has no `.rota/` yet.
-
-Tell it which command checks the project before a merge. If you have no tests yet, you can leave this unset, but the merge gate will wait for a configured check. There is currently no automatic reminder conversation; see [starting without tests](/rota/docs/troubleshooting/#no-tests-yet).
-
-Review and commit the setup files. Additional accounts and a human-approval policy are separate settings today; [worker setup](/rota/docs/first-round/) shows how to add them.
+Workers run with unattended permissions by default. Review [worker permissions](/rota/docs/usage/parallel-rounds/#worker-guard) and commit the shared setup files. Keep personal account paths in local configuration.
 
 ## Start the round
 
-In the same agent:
+Use the skill for your agent, then replace the issue numbers in the request below.
 
-```text
-/rota-orchestrate
-```
+| In your agent | Run |
+| --- | --- |
+| Claude Code | `/rota-orchestrate` |
+| Codex | `$rota-orchestrate` |
 
-In Codex, type `$rota-orchestrate`. Then give it the scope, for example:
+> Work on issues #12 and #13 in parallel with two workers. Ask me about unresolved product decisions.
 
-> Work on issues #12 and #13 in parallel, with two workers. Ask me about unresolved product decisions.
-
-The orchestrator checks the environment before assigning work. It reports missing prerequisites with the next step to fix them. You do not need to open rota's CLI interface.
+The orchestrator runs `rota doctor` before assigning work. If a check fails, follow its hint and retry. You can also [run doctor yourself](/rota/docs/usage/doctor-and-reap/#rota-doctor).
 
 ## Follow the work
 
-Each worker gets its own worktree and works on one issue. The orchestrator coordinates reviews, runs the merge gate and reports progress. Answer product questions in the conversation or the linked issue.
+Each worker gets a separate Git worktree. Ask the orchestrator “Which issues are running, and does anyone need me?” Answer questions in the conversation or on the linked issue.
 
-A worker saying "done" is not the end: its PR still has to pass the required review and checks on the combined code. Failed checks keep it from merging and send it back for another attempt. By default, a passing gate merges automatically; [require your approval](/rota/docs/usage/parallel-rounds/#merge-approval) if you prefer.
+When a worker opens a PR, the orchestrator checks the required reviews and tests the change combined with the latest base branch. A failed check sends the work back for repair. If you enabled approval, follow the instructions on the PR before it can merge.
 
-When the selected work is finished, ask the orchestrator to wind down. It verifies the base branch and reports what merged, what remains open and what needs you.
+Once the issues are finished, ask the orchestrator to wind down. Check its report against the two issues you picked. It should tell you what merged, what remains open and where it needs your help.
 
-[How changes are checked](/rota/docs/agent-mistakes/) · [Troubleshooting](/rota/docs/troubleshooting/)
+[Follow a complete round](/rota/docs/walkthroughs/round-cycle/) · [Understand the checks](/rota/docs/agent-mistakes/) · [Troubleshoot a problem](/rota/docs/troubleshooting/)
 {% endraw %}

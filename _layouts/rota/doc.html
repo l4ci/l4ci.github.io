@@ -31,7 +31,11 @@ layout: rota/base
     </section>
   </nav>
   <main id="main" class="article">
-    <article class="prose">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/rota/">rota</a> /
+      {% if page.url == '/rota/docs/' %}Documentation{% else %}<a href="/rota/docs/">Docs</a>
+      {% if page.skill %} / <a href="/rota/docs/skills/">Skills</a>{% elsif page.url contains '/reference/' and page.url != '/rota/docs/reference/' %} / <a href="/rota/docs/reference/">Reference</a>{% endif %}{% endif %}
+    </nav>
+    <article class="prose{% if page.url == '/rota/docs/' %} doc-index{% endif %}">
       <h1>{{ page.title | markdownify | remove: '<p>' | remove: '</p>' | strip }}</h1>
       {%- if page.skill -%}
       {%- assign s = site.data.rota.skills | where: "skill", page.skill | first -%}

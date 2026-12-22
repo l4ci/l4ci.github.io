@@ -3,34 +3,60 @@
     - title: Overview
       url: /rota/docs/
       desc: ""
-    - title: Get started
+    - title: Your first round
       url: /rota/docs/getting-started/
-      desc: "install, set up your project and start a round from your coding agent."
+      desc: "Choose two issues, start the workers and follow their pull requests."
+    - title: Install rota
+      url: /rota/docs/install/
+      desc: "Install through your agent, Homebrew or the shell."
     - title: Worker setup
       url: /rota/docs/first-round/
-      desc: "harnesses, accounts and the checks for your first round."
-    - title: Behind the scenes
+      desc: "Connect a tracker, configure accounts and choose who approves merges."
+    - title: How it works
       url: /rota/docs/how-it-works/
-      desc: "the orchestrator, CLI commands and worker sessions."
+      desc: "Follow one issue through the orchestrator, worker and merge gate."
+- group: Run a project
+  items:
+    - title: Parallel rounds
+      url: /rota/docs/usage/parallel-rounds/
+      desc: "Assign work, answer questions and control merges."
+    - title: Unattended rounds
+      url: /rota/docs/usage/unattended-rounds/
+      desc: "Handle usage limits and session restarts."
+    - title: Review and checks
+      url: /rota/docs/agent-mistakes/
+      desc: "See which mistakes the gate catches and where you still need judgment."
+    - title: Walkthroughs
+      url: /rota/docs/walkthroughs/
+      desc: "Follow a new project or bring rota into an existing repository."
     - title: Videos
       url: /rota/docs/videos/
-      desc: "short episodes about why rota exists and how to use it."
-- group: Understand the checks
+      desc: "Watch a round and see the decisions behind it."
+- group: Reference
   items:
-    - title: How changes are checked
-      url: /rota/docs/agent-mistakes/
-      desc: "safeguards against common agent mistakes and what they cannot guarantee."
-- group: Look something up
-  items:
-    - title: Reference
+    - title: All guides
       url: /rota/docs/reference/
-      desc: "accounts, configuration, workflows and every command."
+      desc: "Browse every guide by topic."
     - title: Skills
       url: /rota/docs/skills/
-      desc: "a quick reference for every skill."
-    - title: FAQ
-      url: /rota/docs/faq/
-      desc: "common questions about agents, costs and setup."
+      desc: "Find a skill by the job you want to do."
+    - title: CLI commands
+      url: /rota/docs/reference/cli-helpers/
+      desc: "Look up commands, flags and exit codes."
+    - title: Configuration
+      url: /rota/docs/reference/config-options/
+      desc: "Check defaults and choose project or machine settings."
+    - title: Installation options
+      url: /rota/docs/reference/installation/
+      desc: "Install plugins, verify a release or update rota."
+- group: Get help
+  items:
     - title: Troubleshooting
       url: /rota/docs/troubleshooting/
-      desc: "setup failures, missing tests and work that stops moving."
+      desc: "Recover from missing checks, failed setup or stalled work."
+    - title: Doctor and cleanup
+      url: /rota/docs/usage/doctor-and-reap/
+      desc: "Inspect your environment and remove leftovers after a round."
+    - title: FAQ
+      url: /rota/docs/faq/
+      desc: "Check platform support, costs and account requirements."
