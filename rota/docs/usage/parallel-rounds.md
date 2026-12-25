@@ -342,9 +342,11 @@ rota round wind-down                         # re-verify main, park the slots, r
 rota reap --apply                            # delete the merged branches and leftovers
 ```
 
-`rota round wait` returns the slot that needs you, so loop `wait`, `assign` and `gate` until no work is
-left. After every `wait`, give each free slot its next issue before you review: a slot whose worker
-reported done with a PR is free, and `assign` moves its PR to the round's review list. Replace `ben` with the
+`rota round wait` returns the slot that needs you. Repeat the round flow until no work is
+left. After every `wait`, start any due reviewed landing in the background when the land lock is free,
+then give each free slot its next issue before reviewing other PRs. Finish assignments the running
+landing would refuse before starting it (see [Merge train](#merge-train)). A slot whose worker reported
+done with a PR is free, and `assign` moves its PR to the round's review list. Replace `ben` with the
 slot `wait` named, or gate a PR in review by number (`rota worker gate 61 --base main`). Preview `rota reap` without
 `--apply` first.
 
@@ -666,17 +668,35 @@ On tmux and classic herdr, `round wait` and `worker poll` can read up to four in
 panes at once. If several workers need attention, Rota checks them in slot order.
 A faster terminal response gives a worker no priority.
 
-When a returned slot is `done` with a PR and a candidate is ready, `round wait` and `round watch` add an
-`assign before you gate` line with the candidate and its `rota round assign` command (`assignNudge` in
-JSON), so the slot works while you review. When two or more reviewed PRs wait on one base they add a
+When a returned slot is `done` with a PR and a candidate is ready, `round wait` and `round watch` add a
+line with the candidate and its `rota round assign` command (`assignNudge` in JSON).
+Start any due reviewed landing first, then assign while it runs; file-backend
+assignments happen before the landing. The slot works while you review. When two or more reviewed PRs wait on one base they add a
 `nudge train` line with the PR numbers and the `rota worker train` command (`trainNudge` in JSON). A PR
 is left out when it has a recorded FAIL review or second-opinion verdict, when a review at its
 current head has a blocking finding or failed item, when the gate sent it back at its current
 head (a push clears that), or when it is already merged or closed. The tick and gate share this
-rule: stale CONCERNS findings alone do not block, while a stale FAIL still does. A stale cross-review
-FAIL is ignored only when the issue's `review:none` label switches cross review off; a cross FAIL
-at the current head still blocks. The autopilot assigns by itself, so
-a watch running with `--autopilot` skips the assign line but still prints the train line.
+rule: stale CONCERNS findings alone do not block, while a stale FAIL still does.
+A stale cross-review FAIL is ignored only when the issue's `review:none` label
+switches cross review off; a cross FAIL at the current head still blocks. The
+autopilot assigns by itself, so a watch running with `--autopilot` skips the
+assign line but still prints the train line.
+
+For a small fix before landing, record the review with
+`rota verdict add <branch> ... --verdict CONCERNS --hold`. This saves the verdict
+and hold together. Send the fix with
+`rota worker dispatch <slot> --relay --body-file <gap>` without a bounce; the
+relay writes no bounce row. `round status` lists the held PR. The autopilot,
+gate and train respect the hold, including a detached landing planned earlier.
+A push alone keeps it; an independent review verdict at the new head ends it.
+QA, look, behaviour and worker-authored verdicts leave it in place. The watch
+reports the known hold as `review-held`. Release it sooner with
+`rota verdict add <branch> --release-hold` (add `--repo <name>` for a sub-repo).
+This also clears stored holds after the branch is deleted; status and
+`verdict show` print the exact command. `ship merge` and `ship pr-merge` respect
+the hold too; `ship pr` can still open the PR. CONCERNS without `--hold` lands
+as before.
+
 
 When the preview finds two of the waiting PRs conflicting, the nudge says so before any train starts:
 one `nudge train-conflict` line per pair names the PRs and paths and suggests landing the first, then
@@ -1064,6 +1084,21 @@ Runs only under `autonomy.level: auto`; under `off` or `roundtrip` both verbs ex
    down from a usage limit, steps 3 to 5 are skipped and the tick says why (`capped`). Likewise
    at `round.batch` open items: the tick assigns nothing and says `batch-full`; gating and merging
    go on, and the next tick assigns once an item has landed.
+
+The watch lands in a separate process, so a landing does not hold up its reports. If a worker
+reports done, blocks or waits for review while a gate or train runs, the watch returns with that
+item and the landing goes on. Re-arm the watch as usual: it picks up the running landing, starts
+no second one, and reports the outcome once, also when the landing ended while no watch was armed.
+Until the landing ends, ticks report and, under `round.reviewLoop` `auto`, still relay review
+input to the workers. Repairs, assigns and further merges wait for it, and the tick after it does
+them. `rota round status` names a landing that runs or has not been reported yet.
+
+A landing process that dies without a result shows up in `needsYou` as `landing-lost`. Its PR may
+already be merged; the next tick checks. The item names the log, which stays until you delete it.
+A slot that has taken another PR since the landing was planned is held, not landed. An interrupt
+(SIGINT or SIGTERM) to the watch also stops the landing. A wind-down waits for the running gate or
+train before it verifies the base and parks slots, and nothing starts after it. `rota round tick`
+by hand still lands in the foreground.
 
 If a manual gate or train is running or waiting for the land lock, the tick
 defers its merges until that work finishes. It reports `deferred`, keeps the
@@ -1486,13 +1521,19 @@ a GitHub App token instead.
 
 ### Merge train
 
-Before starting a gate or train, pull main and fill every free slot with a ready
-candidate: `rota round candidates`, then `rota round assign <id> --agent <slot>`.
-Train nudges name an `assign first` step when work is ready (JSON
-`trainNudge[].assignFirst`). Both verbs also warn on stderr and in JSON `warnings`
-at startup, naming the slot and assignment command. The warning is advisory;
-`--no-assign-check` skips the lookup for scripted runs. Previews (`gate --check-only`
-and `train --plan`) skip it.
+When reviewed PRs are due and the land lock is free, pull main and start the
+landing in the background before reconciling, reading status or filling free
+slots. Assign ready candidates while it runs. Do needed transfers, file-backend
+assignments and gated-slot resumes that move no PR to the review list before
+starting: the running landing still refuses them. An empty or unreadable lock
+holder also refuses assignments; retry refused operations after the verdict.
+
+Train nudges name the landing first, then `assign while it runs` (JSON
+`trainNudge[].assignWhileRunning`). File backends retain `assign first` and
+`trainNudge[].assignFirst`. Both verbs give the same advice on stderr and in
+JSON `warnings` at startup, naming the slot and assignment command. The warning
+is advisory; `--no-assign-check` skips the lookup for scripted runs. Previews
+(`gate --check-only` and `train --plan`) skip it.
 
 With two or more reviewed PRs waiting on one base, `rota worker train <slot|PR>... --base <branch>` is the
 default way to land them; a single `gate` is for exactly one waiting PR. The train gates them together and
