@@ -10,7 +10,7 @@ This page lists every config key with its type, default, allowed values and desc
 
 The key tables are generated from the schema in `internal/config/keys.go` (`go generate ./internal/config`); do not edit them here. Four verbs cover configuration:
 
-- **`rota setup`** asks the machine role first (`round.role`; `support` takes the support path, see [Support role](https://github.com/l4ci/rota/blob/main/docs/contributing/rounds.md#support-role)). On main it runs `rota init`, then asks the main choices on a terminal (where the issues live, isolation, merge strategy, dispatch, autonomy, review, QA), then optional ones: the worker harness (`round.harnesses`), the orchestrator harness (`orchestrator.harness`), the base branch (`git.baseBranch`) and the test commands (`test.fast`, `test.full`). Skip one and the key stays unset. Where the repo gives a signal (go.mod, CI files, the origin host, harnesses on PATH), the question suggests that value and shows where it was read. `--yes` takes the suggestion, else the default; `--list` prints the questions with each suggestion and its evidence.
+- **`rota setup`** asks the machine role first (`round.role`; `support` takes the support path, see [Support role](https://github.com/l4ci/rota/blob/main/docs/contributing/rounds.md#support-role)). On main it runs `rota init`, then asks the main choices on a terminal (where the issues live, isolation, merge strategy, dispatch, autonomy, review, QA), then optional ones: the worker harness (`round.harnesses`), the orchestrator harness (`orchestrator.harness`), the base branch (`git.baseBranch`) and the test commands (`test.fast`, `test.full`). Skip one and the key stays unset. Where the repo gives a signal (go.mod, CI files, the origin host, harnesses on PATH), the question suggests that value and shows where it was read. `--yes` takes the defaults that `--list` shows; `--list` prints the questions with each default, suggestion and its evidence.
 - **`rota init`** writes `.rota/config.json` on first setup, fills any missing required project keys with their defaults on later runs, and stamps `rota.version`. It writes no machine or taste key, so those come from the global config or the defaults. It never overwrites a value you set.
 - **`rota config show`** and **`rota config set`** read and change keys later. `rota config show --json` adds each key's `type`, `group`, `desc` and `choices`.
 
@@ -108,7 +108,7 @@ Every key, by group. Scope is the layer the key belongs in, with the file `rota 
 | `round.autoBundle` | project (tracked) | bool | `false` |  | Rounds: Whether the autopilot tick hands ready, related issues to one worker as a bundle. Only strict signals count: the items' declared Touches overlap, every one is size:Minor or size:Cosmetic, none depends on another or carries a decision:* or needs-human label, and the group stays within round.bundleMax. Unset, it follows autonomy.level: true under auto, false otherwise. An explicit value wins either way. |
 | `round.reviewLoop` | taste (tracked) | enum | `"manual"` | `manual`, `auto` | Rounds: What happens when a reviewer comments on a finished worker's PR. manual reports it and leaves rota round review-relay to the orchestrator; auto relays it to the worker as a counted bounce (round.maxBounces) from rota round watch and rota round tick. |
 | `round.envSetup` | project (tracked) | string | unset |  | Rounds: Shell command rota worker pool init runs in each new slot worktree, for example npm ci. Empty: no setup. |
-| `round.sharedDirs` | project (tracked) | list | `[]` |  | Rounds: Dependency directories, relative to the repo root, that rota symlinks from the main checkout into each slot worktree, for example node_modules or .venv. rota worker pool init links them and rota round assign re-links them on a parked slot. When the slot's lockfile differs from main's, or a directory is missing in main, no directory is linked and round.envSetup installs the slot's own. List the directories in .gitignore. Empty: no sharing. |
+| `round.sharedDirs` | project (tracked) | list | `[]` |  | Rounds: Dependency directories, relative to the project root, that rota symlinks from the main checkout into each slot worktree, for example node_modules or .venv. rota worker pool init links them and rota round assign re-links them on a parked slot. When the slot's lockfile differs from main's, or a directory is missing in main, no directory is linked and round.envSetup installs the slot's own. List the directories in .gitignore. Empty: no sharing. |
 | `round.portBase` | machine (local) | int | `20000` |  | Rounds: First port of the range rota hands out to worker slots. A new slot takes the lowest range of portBlock ports from here that no other slot holds, exported as ROTA_PORT_BASE; a slot keeps its range until it is reaped or reclaimed. |
 | `round.portBlock` | machine (local) | int | `100` |  | Rounds: Ports reserved per worker slot, so servers started by two slots never collide. A slot's block is exported as ROTA_PORT_BASE. |
 | `round.herdrGroupSlots` | machine (local) | bool | `true` |  | Rounds: herdr only, on by default: open each worker slot's worktree as a workspace linked to the orchestrator's, so herdr groups the slots under their project; false keeps each slot as a tab in the orchestrator's workspace. `rota layout tabs` puts the slots back in their workspaces. |
@@ -170,7 +170,7 @@ Every key, by group. Scope is the layer the key belongs in, with the file `rota 
 
 | Key | Scope | Type | Default | Values | Description |
 |-----|-------|------|---------|--------|-------------|
-| `umbrella.enabled` | project (tracked) | bool | `false` |  | Umbrella mode: .rota/ stays at the umbrella and verbs operate per registered sub-repo. Turning it off keeps .rota/repos.json. |
+| `umbrella.enabled` | project (tracked) | bool | `false` |  | Informational: rota init umbrella sets it. Umbrella mode is on while .rota/repos.json registers a sub-repo, whatever this key says. |
 
 ### rota
 
@@ -214,12 +214,13 @@ Every key, by group. Scope is the layer the key belongs in, with the file `rota 
 | `release.nudgeAfterCommits` | project (tracked) | int | `10` |  | Commits since the last release tag before rota release pending suggests /rota-release. |
 | `release.nudgeAfterDays` | project (tracked) | int | `14` |  | Days since the last release tag before rota release pending suggests /rota-release. |
 | `release.versionFile` | project (tracked) | path | unset |  | Project-relative file /rota-release and rota release version read and bump. Empty auto-detects; a path outside the project is refused. |
+| `release.assets` | project (tracked) | list | `[]` |  | Exact names of the assets a GitHub draft release must hold before rota release publish finishes it. When the list names a .minisig file, every attached asset needs its .minisig too. Empty: no asset check. |
 
 ### test
 
 | Key | Scope | Type | Default | Values | Description |
 |-----|-------|------|---------|--------|-------------|
-| `test.fast` | project (tracked) | list | `[]` |  | Shell commands for the quick per-task and worker checks. {files} expands to the changed files, single-quoted; put -- before it. |
+| `test.fast` | project (tracked) | list | `[]` |  | Shell commands for the quick per-task and worker checks. {files} expands to the changed files, single-quoted. |
 | `test.full` | project (tracked) | list | `[]` |  | Shell commands for the full suite, run by rota worker gate and the merge train on the merged tree. Empty with test.e2e also empty: the gate refuses to merge without --no-verify. |
 | `test.e2e` | project (tracked) | list | `[]` |  | Shell commands for slow end-to-end checks, run by the gate and merge train after test.full passes. Empty skips the step. |
 | `test.audit.maxFullGateSeconds` | project (tracked) | int | `0` |  | Suggest a test-maintenance round when the latest recorded test.full duration after the last audit exceeds this many seconds. 0 disables the duration trigger. |

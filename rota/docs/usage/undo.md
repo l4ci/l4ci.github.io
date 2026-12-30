@@ -14,7 +14,7 @@ source: docs/usage/undo.md
 /rota-ship --undo
 ```
 
-With no arguments, `/rota-ship --undo` targets the most recent `merge: ...` commit on the first-parent history of the base branch. The skill prints a preview, asks for confirmation, and only writes after you pick *Apply*. To target an older cycle, invoke the engine directly: `rota ship undo --cycle <hash>` (rare; every commit after that merge, later cycles included, then needs `--allow-post-merge`).
+With no arguments, `/rota-ship --undo` targets the most recent `merge: ...` commit on the first-parent history of the base branch. The skill prints a preview, asks for confirmation, and only writes after you pick *Apply*. To target an older cycle, invoke the engine directly: `rota ship undo --cycle <hash>` (rare; every commit after that merge, later cycles included, then needs `--allow-post-merge`). If the backlog has uncommitted changes, the cycle's commits hold a newly captured item, or the reset does not touch the backlog (it is gitignored, or it is at the root of an umbrella project), the items of those later cycles reopen too; otherwise the backlog goes back to its content before the merge.
 
 ## Worked example
 
@@ -62,6 +62,8 @@ Re-run [`/rota-work` (no argument)](/rota/docs/usage/picking-work/) and `[F42]` 
 
 Entries that `/rota-work` already moved to `.rota/ARCHIVE.md` are restored too: the cycle's done lines are found in `## Completed` and in `ARCHIVE.md`, and an archived one is moved out of `ARCHIVE.md` back to its type section. Other `ARCHIVE.md` entries are left alone.
 
+An item also reopens when you rebased the branch after closing it, so that its done line names a commit the rebase replaced. For this, a commit of the cycle must name the item (`[F42]`), and your clone must still have the replaced commit. In another clone, after git has pruned that commit, or when you squashed or reworded it, the item stays completed and the preview does not list it; run `rota item reopen F42` after the undo.
+
 Preserved untouched: the git reflog (the merge commit is still recoverable for 90 days via `git reflog`) and git objects generally. The merged branch's commits stay reachable through the reflog.
 
 Not restored, by design: handoff files (`.rota/handoff/<branch>.md` are gitignored per-developer scratch and were lost when the branch was deleted at merge time), plan files (`.rota/plans/<key>.md` are tracked; `/rota-work` removes a milestone-tagged item's plan when the item ships, and `undo` does not bring it back; recover it from the merge's second parent or the reflog), and the merged branch itself (direct-merge deletes it at ship time). The dry-run preview prints the literal `git branch …` command needed to recreate the branch from `<merge>^2` if you want to keep iterating on the same line of work.
@@ -70,7 +72,11 @@ Not restored, by design: handoff files (`.rota/handoff/<branch>.md` are gitignor
 
 `/rota-ship --undo` enforces five guards before it will apply anything.
 
-**Clean tree required.** A dirty working tree is refused (exit 4). Commit, stash, or discard your in-flight changes before rolling back; `git reset --hard` cannot run safely otherwise.
+**No uncommitted user changes.** An uncommitted change outside rota's own backlog files is refused (exit 4) and named. The open worktree of another cycle does not count, and the rollback leaves it in place. Stash it by name (`git stash push -u -- <path>`) or discard it before rolling back; `git reset --hard` cannot run safely otherwise. Do not stash the whole tree: that also hides the uncommitted done line of the cycle, and the item stays completed.
+
+Uncommitted changes in the backlog files are accepted, because closing an item writes them and commits nothing. These files are `.rota/BACKLOG.md`, `.rota/ARCHIVE.md`, `.rota/counters.json`, the item detail files and the milestone files. When one of them is dirty, the whole backlog keeps its current content over the reset, and the preview lists the files. Items you captured after the merge stay, and the result is uncommitted.
+
+The same happens when you captured an item during the cycle and committed it on the cycle branch, as `rota ship merge` asks when the capture blocks the merge. The rollback removes the cycle's code, not the items you noted while you worked on it.
 
 **Base branch required.** `/rota-ship --undo` must run on the base branch (whatever [`rota git base`](/rota/docs/reference/cli-helpers/) returns, usually `main` or `master`). Running from a feature branch refuses with a pointer to switch first.
 

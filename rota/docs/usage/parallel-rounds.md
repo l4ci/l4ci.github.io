@@ -42,7 +42,7 @@ a round is the same idea with the assignment, waiting and merging done by verbs.
    `round.dispatch` at the default `rota init` writes (`subagent`) and `rota round start` detects the
    host from where it runs, falling back to [solo mode](#solo-mode). Set `herdr` or `tmux` only
    to force one.
-2. **A backlog.** With `issues.source` set to `github` or `gitlab`, rounds take GitHub (`gh`) or GitLab (`glab`) issues, authenticated. On the file backend (the default) they take `.rota/BACKLOG.md` items and the orchestrator completes them at merge. Either way, workers open a PR against the base and the merge gate merges through the forge, so a project with an `origin` remote needs `gh` or `glab` installed and logged in on the file backend too (`rota doctor` checks it). With `forge.provider: local` (or no `origin` remote under `auto`) there is no PR: workers merge directly (`rota ship strategy` answers `direct`) and the gate never looks for one. See [issue backend](/rota/docs/usage/issue-backend/).
+2. **A backlog.** With `issues.source` set to `github` or `gitlab`, rounds take GitHub (`gh`) or GitLab (`glab`) issues, authenticated. On the file backend (the default) they take `.rota/BACKLOG.md` items and the orchestrator completes them at merge. Commit captured items on the base, or on the milestone branch for an item of an active milestone, before you assign them: a worker reads its item from its own branch, so `rota round candidates` lists one that is only in your working tree as not ready, `rota round assign` refuses it and the autopilot names it in `needsYou`. Either way, workers open a PR against the base and the merge gate merges through the forge, so a project with an `origin` remote needs `gh` or `glab` installed and logged in on the file backend too (`rota doctor` checks it). With `forge.provider: local` (or no `origin` remote under `auto`) there is no PR: workers merge directly (`rota ship strategy` answers `direct`) and the gate never looks for one. See [issue backend](/rota/docs/usage/issue-backend/).
 3. **Accounts, if you have more than one.** `round.accounts` maps slots to separate
    config homes (`kind: "claude"` entries set `CLAUDE_CONFIG_DIR`), so workers draw on different usage limits and `rota round assign` can avoid a
    cooling account. The entries are paths on your machine, so they go in `.rota/config.local.json`
@@ -408,10 +408,13 @@ rota round candidates                         # re-read the board with readiness
   round takes newly ready issues without a restart). With no unfinished milestone, `milestone` and `next` offer every open item too. An empty list says why and which command to run. Assign refuses anything outside it. Running
   `start` again in the same round keeps the recorded scope and slate unless you pass `--scope`;
   `--scope slate --items …` replaces the slate. See [round keys](/rota/docs/usage/configuration/#round-keys).
+- **Base** is `git.baseBranch`, or the branch you pass with `--base`. Running `start` again in the same
+  round keeps that branch, and wind-down verifies it. A slot on a milestone issue stays on its
+  milestone branch.
 
 ### Picking issues
 
-Candidates carry four checks:
+Candidates carry four checks, and a fifth when an item on the file backend fails it:
 
 - `criteria`: acceptance criteria, or a design or plan note. Acceptance criteria in the `assign --settled-file` text count too.
 - `template`: every feature, including Cosmetic, has Acceptance and Out of scope headings. Missing headings are named; an assign `--settled-file` brief can supply them. Fresh assignment enforces this check; resuming a slot's own issue or deliberately redoing an existing open PR does not enforce it again. Research and decision items are exempt. Bugs and tasks have no required template sections. This checks presence only, so an empty heading or "nothing noted" counts. Existing items need no migration: add the missing headings to the body or supply them in the brief. `rota item ready` reports the same required headings.
@@ -427,6 +430,9 @@ Candidates carry four checks:
   both. `assign` copies the issue's `## Touches` into the worker brief after `## Out of scope`.
   Entries that resemble brief sentinels are withheld, with a count and a notice to read the issue;
   they still participate in overlap checks.
+- `on-base`: the base a worker's branch is cut from (or the milestone branch) lacks the item. Commit the
+  `.rota/` backlog files on the branch the check names. `candidates` compares with the last
+  fetched refs, so run `git fetch` first if the files landed on the remote. The autopilot fetches by itself.
 
 Every candidate has one of four scope sources, shown as `scopeSource` in `rota round candidates --json`:
 
@@ -497,12 +503,13 @@ not prove the worker exited.
 `--settled-file <path|->` passes answers already settled by the maintainer verbatim under
 “Settled answers” and preserves them when a slot is re-briefed.
 
-If an issue lacks acceptance criteria, settle them and write criterion bullets into a file,
-then run `rota item section set <ID> --name Acceptance --body-file <file>` before assignment.
-The writer numbers the criteria as `AC-n`. The normal brief quotes that issue section, and
-the reviewer uses the same criteria. Keep existing criteria intact; use `--settled-file` for
-verbatim answers and ordering, overlap and decision notes. Workers mark met criteria on the
-issue after PASS proof (see [Merge approval](#merge-approval)).
+If an issue lacks acceptance criteria, settle them and write each as a `- [ ]` line into a
+file, then run `rota item section set <ID> --name Acceptance --body-file <file>` before assignment.
+The writer numbers those lines as `AC-n` and warns when the section has none. The normal
+brief quotes that issue section, and the reviewer uses the same criteria. Keep existing
+criteria intact; use `--settled-file` for verbatim answers and ordering, overlap and decision
+notes. Workers mark met criteria on the issue after PASS proof (see
+[Merge approval](#merge-approval)).
 
 `--decision-topics` takes comma-separated DECISIONS.md topics, using the same matching rules as
 `rota decisions query`. The brief includes each matching active entry in full, including its
@@ -574,12 +581,13 @@ The autopilot skips that refusal and continues to the next candidate.
   entries there is nothing to balance.
 - **Overlap.** `--accept-overlap` skips the file-overlap check only. Say which PR merges first in
   the second worker's brief.
-- **Open PR.** An issue an open PR already resolves (head branch `<agent>/<issue>-*` or `Closes #N`)
+- **Open PR.** An issue an open PR already resolves (head branch `<agent>/<issue>-*`, `Closes #N`, or on
+  Jira, Linear and It's a Plan the issue key anywhere in the head branch or title)
   is `not ready: waiting on open PR #M` in `round candidates`, and `assign` refuses it. `--accept-open-pr`
   assigns it again for a deliberate redo when the head belongs to the target agent. If the head
   is another agent's round branch, assign still refuses with `blockedBy: open PR`, naming the head
   and `rota round transfer <ID> --to <agent>` to pick it up; it creates no branch, claim or binding.
-  PRs matched only by `Closes #N` with a head outside the round-branch naming scheme keep the
+  PRs matched only by `Closes #N` or the issue key, with a head outside the round-branch naming scheme keep the
   existing redo behavior. An accepted redo binds the slot and waits for its worker's own done.
 - **Orphaned PR.** A PR is left behind when its slot is reaped or its claim released, so no
   slot or queued record holds the issue. `rota round transfer <ID> --to <slot>` adopts it, and so
@@ -771,11 +779,15 @@ Older background records and failures before a checked head is available use the
 planned head; records without a head keep their conservative hold.
 An interaction holds every member it
 names: a new head on one releases only that one (see [Merge train](#merge-train) for releasing the others). A train member skipped because
-another member failed can still run, and so can every member of a train whose red did not reproduce (`TRAIN-FAIL unreproduced`). Temporary refusals such as a busy gate,
+another member failed can still run on the next tick, and so can every member of a train whose red did not reproduce (`TRAIN-FAIL unreproduced`). Temporary refusals such as a busy gate,
 forge trouble, train order, missing CI or a verification timeout retry on the
 next tick without a push. Configuration, approval and assignment refusals
 (`ci-config-changed`, `no-verify`, `stale-attempt`) also retry: those conditions
-can change without changing the PR head. The first `gate-failed` report for a
+can change without changing the PR head. When one member's refusal of this kind
+ends a train before anything landed (a recorded FAIL verdict, a partial outcome, an
+order conflict), the autopilot reports that member and lands the others without it
+in the same tick. A member built on the refused branch waits, because landing it
+would land the refused commits. The first `gate-failed` report for a
 held head and later reports all say to push a new head to retry.
 
 `rota worker dispatch` and `--relay` check what is on the prompt line before they type. A typed human
@@ -996,7 +1008,9 @@ pushes to the worker's branch pass. Assignment, transfer and worktree rebuilding
 hook through a worktree-local `core.hooksPath` and `extensions.worktreeConfig`; main and other
 worktrees keep their own hooks. The project's existing pre-push hook runs afterward with the
 same arguments and input, including hooks managed through a project `core.hooksPath`. Other
-project hooks remain linked through, including standard hooks added after slot creation.
+project hooks run at their original path too, including standard hooks added after slot creation.
+Worktrees made by an older rota get this when the worker hook is installed again (see the
+commands below).
 If the hook's saved `pool-root` file is missing, rota checks the worker registry in the main
 checkout (the parent of the git common dir). A worktree not registered there, such as one
 created with plain `git worktree add`, passes without rota checks if its private `rota-hooks`
@@ -1152,7 +1166,7 @@ every gate.
 It never answers a worker, approves a permission, picks a higher tier, reclaims a slot or merges
 without a passing gate. A blocked, limited or dead slot, a failed gate, drift it will not repair and
 any merge a policy sends to a person come back in `needsYou`. The watch wakes you only for an item you
-have not seen, at the heartbeat, or when the autopilot stops (a wind-down or a lost lease). A gate that
+have not seen, support news, an escalation that was answered or timed out, at the heartbeat, or when the autopilot stops (a wind-down or a lost lease). A gate that
 failed for a reason a person must clear is held, not re-run on every tick. Every action is one line in
 `.rota/gate-audit.jsonl` with `"gate": "autopilot"`.
 
@@ -1189,10 +1203,14 @@ whose worker is busy, blocked or has uncommitted files is never taken.
   sends into the named slot's running session and logs the relay on PR N's review record.
   Use this when the slot has already taken another issue. The PR must be open and on the
   round's review list, or be the PR the slot itself holds (the relay is then logged on the slot); otherwise dispatch refuses before sending or logging anything.
-  Without `--pr`, the relay belongs to the slot's current issue, or its newest queued PR
-  when the slot is parked.
+  Without `--pr`, a brief that names one queued PR of the slot is logged on that PR, and
+  one that names several is refused. Name it as `#N`, `PR N` or a URL on GitHub, and as
+  `!N`, `MR N`, `PR N` or a URL on GitLab, where `#N` is an issue. Otherwise the relay
+  belongs to the slot's current issue, or its newest queued PR when the slot is parked.
 - **Bounce it**: `rota round transfer <issue> --to <free slot> --settled-file <gap>` checks the
-  branch out in that slot, moves the PR back onto it and dispatches the follow-up. Use
+  branch out in that slot, moves the PR back onto it and dispatches the follow-up. The review loop
+  still counts PR comments that arrived after the PR went to review as new, so one you put in the file
+  comes back once after the worker's done. Use
   `--kind <harness>` and `--model <id>` to override the receiver's harness and model.
   Transfer uses the same precedence and launch checks as `round assign`: flags override
   issue labels, which otherwise apply to the target slot. These flags require a slot target;
@@ -1216,12 +1234,12 @@ whose worker is busy, blocked or has uncommitted files is never taken.
 
 A worker that printed `ROTA-DONE` keeps its PR open for review. When a reviewer comments on it (you, a `/rota-review` FAIL verdict recorded for its branch, or a CI bot), the comments go back to the worker instead of waiting for you to retype them. rota watches each `done` slot's PR for new comments, reviews and inline diff comments, ignoring approvals and the worker's own replies. A FAIL verdict recorded only at a head the PR has since moved past is ignored too.
 
-- `round.reviewLoop: manual` (the default): `rota round watch` wakes you with a `review/<slot>` change and `rota round tick` lists a `review` item. You run `rota round review-relay <slot>`.
+- `round.reviewLoop: manual` (the default): `rota round watch` wakes you with a `review/<slot>` change, once per batch and also for comments that arrived while no watch ran, and `rota round tick` lists a `review` item. You run `rota round review-relay <slot>`.
 - `round.reviewLoop: auto`: `round watch` and `round tick` run it themselves, and a tick lists it as `did review-relay`.
 
 Known PR heads count once until the count resets, including a return to an earlier head. Short and full SHAs match case-insensitively when the short form has at least 7 characters. This rule applies with or without `round.support`; a bounce with no known head always counts. The cap is checked before deduplication.
 
-`review-relay` counts one bounce on the item (the same counter as `round bounce`), sends the comments to the worker as a signed `REVIEW` relay and marks the slot `busy`. The worker checks each comment against the code, fixes what holds, pushes, answers on the PR with `rota worker reply`, and prints `ROTA-DONE` again. At `round.freshAt` (default 2) the relay is a transfer instead: the branch moves to a free slot at the same tier with a brief of the findings still open in the last review and the review link, so the second attempt does not inherit a context that already holds the wrong model. With no free slot it relays in place and says so. At `round.maxBounces` nothing is relayed: the slot stays `done`, rota escalates once on the PR, and under `auto` the tick does not merge it. Hand the item to a stronger worker or to the human, as in [Bounce it](#prs-in-review). The merge stays yours: the loop never gates or merges. Under `manual` the tick only lists the review item and merges as before; under `auto` it skips the merge for a slot it relayed or could not relay. The same text is written to the slot's durable inbox first: the pane copy can cross a worker's `ROTA-DONE`, so `rota worker inbox <slot>` shows the worker what it missed and `rota worker done` refuses while that mail is unread or its request remains pending.
+`review-relay` counts one bounce on the item (the same counter as `round bounce`), sends the comments to the worker as a signed `REVIEW` relay and marks the slot `busy`. The worker checks each comment against the code, fixes what holds, pushes, answers on the PR with `rota worker reply`, and prints `ROTA-DONE` again. At `round.freshAt` (default 2) the relay is a transfer instead: the branch moves to a free slot at the same tier with a brief of the findings still open in the last review and the review link, and the waiting comments go to its inbox, so the second attempt does not inherit a context that already holds the wrong model. With no free slot it relays in place and says so. At `round.maxBounces` nothing is relayed: the slot stays `done`, rota escalates once on the PR, and under `auto` the tick does not merge it. Hand the item to a stronger worker or to the human, as in [Bounce it](#prs-in-review). The merge stays yours: the loop never gates or merges. Under `manual` the tick only lists the review item and merges as before; under `auto` it skips the merge for a slot it relayed or could not relay. The same text is written to the slot's durable inbox first: the pane copy can cross a worker's `ROTA-DONE`, so `rota worker inbox <slot>` shows the worker what it missed and `rota worker done` refuses while that mail is unread or its request remains pending.
 
 ### Reading and resolving inbox requests
 
@@ -1256,11 +1274,11 @@ person: a login with write access that is not a bot (`<name>[bot]`, GitLab's `pr
 users). rota's own marked comments (main's `review-bounce` of a support PR included, since rota
 posts it under the maintainer's login), approvals, review verdicts and input from bots or from users
 without write access never make a follow-up. Once a person has asked, the bot and stranger comments
-and a `review-bounce` go to the worker in the same brief. Telling a person from a stranger needs the
+and a `review-bounce` go to the worker in the same inbox mail. Telling a person from a stranger needs the
 forge's write-access lookup, which rota has for GitHub only: on GitLab no PR becomes a follow-up.
 
 Under `round.reviewLoop: auto` a queued PR that fails the gate (`stale`, `provenance-fail`, `verify-failed` or `vacuous-tests`) also restarts as a follow-up on a free slot, with the verdict in its brief. The autopilot starts a follow-up before it assigns any backlog item:
-`round transfer` moves the issue to an idle round slot with the review input as the brief, and counts
+`round transfer` moves the issue to an idle round slot with the review input in its inbox, and counts
 a bounce. Everything a transfer checks still applies: the claim, overlap, the harness and account
 checks, `round.maxBounces` and, later, the merge gate. Under `manual` the tick only lists it, and
 `round transfer` by hand takes a free round slot: only the `auto` tick uses reserve slots.
@@ -1272,6 +1290,9 @@ follow-up is done (its PR goes back to review). A slot that `round transfer` wou
 example one with uncommitted changes, is passed over. A reserve slot that holds work drains like any slot
 past `round.slots`, so restarting the watch or the round loses nothing. `round status` shows a busy
 reserve slot as `draining` and an idle one as a plain idle row.
+
+Under `auto` the tick does not merge a PR while a follow-up waits on it or while its review input
+cannot be read, just as it does not merge a `done` slot with review input it could not relay. Under `manual` the PR still merges.
 
 A follow-up that cannot start stays pending and the tick lists it as a `followup` item with the
 reason: no idle slot and no reserve, the reserve busy, a roster too short for the reserve, accounts
@@ -1371,7 +1392,8 @@ that omission when there are no relays.
 On the issue backend, before reporting done, workers mark each verified `AC-n` on the lead and every open
 bundle member with `rota plan pass <ID> AC-n --proof '<sha>:<check>'` (use an issue key
 such as `'#2150'`). The sha and check must name a recorded PASS row from
-`rota proof show <ID>`; proof rows alone do not mark acceptance. A plain done or
+`rota proof show <ID>`. When the check itself contains quotes, put the whole value in double
+quotes instead. Proof rows alone do not mark acceptance. A plain done or
 `--outcome done` refuses (exit 4) while explicit criteria on tracker items the PR closes are unmet, listing them and
 their marking commands. Changed criterion text or withdrawn proof makes a mark unmet
 again. When PR closing information cannot be read (for example, with a local origin),
@@ -1448,7 +1470,7 @@ The gate refuses before it merges anything (exit 4, nothing lands) in these case
   refuses the same way, even when its verdict is CONCERNS; a newer record at a new head clears it.
 - **A missing `## Assumptions` or `## Rulings` heading** (`blockedBy: assumptions-missing` or
   `blockedBy: rulings-missing`). Add the heading to the PR body and retry.
-- **No `Closes #N`** in the PR body (`blockedBy: closes`), unless the issue is labelled `partial-slice`.
+- **No `Closes #N`** in the PR body, or on Jira, Linear and It's a Plan no issue key in the branch or PR title (`blockedBy: closes`), unless the issue is labelled `partial-slice`.
 - **An unpicked best-of attempt** (`blockedBy: best-of-unpicked`).
 - **A missing review verdict.** The depth `ship.review` resolves for the branch (diff size, the issue's labels) decides what must be on record: `full` both the Spec and Standards verdicts, `light` the Spec verdict (the Standards verdict when the slot has no issue), `none` nothing (`blockedBy: review-missing`). Run `/rota-review`, which records them.
 - **Nothing to verify with.** When `test.full` and `test.e2e` are both empty and `test.fullWhere` is
@@ -1472,7 +1494,7 @@ gate again. If the base moved while the scratch tree verified, the verdict is `b
 landed; gate again. After the merge lands, the gate compares the landed tree with the verified one. When
 they match, that is the pass. When the base moved between the last check and the merge, the gate prints
 `VERIFY-AGAIN` and runs the checks once more on the landed base; a red result there is `verify-failed`
-with `data.changed` true, and you fix forward with a new PR. With `test.fullWhere` set to `ci`, CI
+with `data.changed` true, and you fix forward with a new PR. The merged PR's item is booked as landed. With `test.fullWhere` set to `ci`, CI
 checks the merge result first and nothing lands when it fails.
 
 After landing, the gate's pass text, JSON `sha` and posted report identify the PR's
@@ -1633,7 +1655,8 @@ The id is the `requestId` the train printed (pass your own with `--request-id` t
 and `rota round status` lists each running train with it. Ctrl-C or SIGTERM on the train does the
 same. The train stops its test commands and anything they started, removes its scratch tree, frees
 the land lock and answers with verdict `cancelled`: the members that landed before the cancel (none
-if it was still verifying), and the path of the verify log, which it keeps. A cancel blames no
+if it was still verifying), and the path of the verify log, which it keeps. A cancel that arrives
+while the last member lands stops nothing, and the train ends as a normal pass. A cancel blames no
 member and counts no bounce; `rota receipt show <id>` reports it as `cancelled`. There is no resume:
 run the train again.
 
@@ -1665,7 +1688,9 @@ When the policy covers a merge and no approval is on record, the gate exits 4 an
   issue when it has no PR) and exits 4 with the escalation id in `data`. Keep working other slots. Run
   `rota round escalate check`; once the reply is in, re-run the gate with `--approval <id>`. A reply
   approves when its first word is `approve`, `approved`, `yes` or `lgtm`, or its first two are `ship it`.
-  Anything else holds the merge (`approval declined`) and the slot waits for you.
+  Anything else holds the merge (`approval declined`) and the slot waits for you. Only the answer to
+  the approval request counts. While another question is pending on the thread, the gate posts no
+  request and warns you: answer that question first, then re-run with `--escalate`.
 - **Answer at the keyboard.** Re-run with `--confirm --confirm-note "<the answer, quoted>"`.
 
 `--approval`, `--escalate` and `--confirm` are mutually exclusive. An approval belongs to the thread,
@@ -1686,7 +1711,7 @@ A member that conflicts, or a red test that passes on each member alone, is an i
 
 Review covers only the fix commits, the first-parent commits on the branch that rota did not merge itself. A tip with none needs no review. Otherwise the gate wants the verdicts its review depth asks for, recorded at a commit after which only rota's merges follow. `rota review package integration/r<round>-<name>` defaults `--since` to just before the first fix. Review depth, scope, brief, scaffolding and change classification use the same fix range.
 
-A green train opens one PR from the branch to the base, with `## Assumptions`, `## Rulings` and a `Closes #N` line per member issue, and prints it; a rerun rewrites that body, so a member it added is closed too. A train run with `--no-verify` builds and pushes the branch and skips the verify even when `test.full` is set (note `NO-VERIFY`); like one with an empty `test.full`, it records no verified tip (`INTEGRATION-UNVERIFIED`). The gate then verifies the final tip itself and refuses a red one, so an unverified tip never lands. That gives the order build, look, refs, verify: `train --no-verify`, the look verdict, `rota worker refs`, then the gate, with no manual `train cancel`. Land it with `rota worker gate <PR> --base <branch>`, not the merge button. When the head is the tip the train verified and the base has not moved since, the gate lands without a second verify (`INTEGRATION-VERIFIED`). Otherwise it merges the base and verifies again (`INTEGRATION-REVERIFY`). A pending member, or one whose branch moved or is gone since its merge, refuses the landing (`stale`) until a rerun of the train. A plain train refuses the integration PR as a member: only the gate lands it. On landing the member PRs leave the review queue, their issues close through the `Closes` lines, the slots that held them are parked, and the record is marked landed, so `rota round reconcile` has nothing to repair.
+A green train opens one PR from the branch to the base, with `## Assumptions`, `## Rulings` and a `Closes #N` line per member issue, every issue a bundled member PR closes included (on Jira, Linear and It's a Plan the bare key), and prints it; a rerun rewrites that body, so a member it added is closed too. A train run with `--no-verify` builds and pushes the branch and skips the verify even when `test.full` is set (note `NO-VERIFY`); like one with an empty `test.full`, it records no verified tip (`INTEGRATION-UNVERIFIED`). The gate then verifies the final tip itself and refuses a red one, so an unverified tip never lands. That gives the order build, look, refs, verify: `train --no-verify`, the look verdict, `rota worker refs`, then the gate, with no manual `train cancel`. Land it with `rota worker gate <PR> --base <branch>`, not the merge button. When the head is the tip the train verified and the base has not moved since, the gate lands without a second verify (`INTEGRATION-VERIFIED`). Otherwise it merges the base and verifies again (`INTEGRATION-REVERIFY`). A pending member, or one whose branch moved or is gone since its merge, refuses the landing (`stale`) until a rerun of the train. A plain train refuses the integration PR as a member: only the gate lands it. On landing the member PRs leave the review queue, their issues close (through the `Closes` lines, or on Jira, Linear and It's a Plan by the gate itself, for each member whose merged head the landed PR holds), the slots that held them are parked, and the record is marked landed, so `rota round reconcile` has nothing to repair.
 
 In practice:
 
@@ -1723,7 +1748,7 @@ pins one, the attempts get one of each. Each brief names the other slot and tell
 to read its branch. Only `best-of:2` is supported; any other `best-of:` label is refused.
 
 `rota round status` shows each attempt with its sibling (`404 (best-of: ben)`). Both PRs say
-`Closes #<ID>`, and `rota worker gate` refuses either one (`blockedBy: best-of-unpicked`) until
+`Closes #<ID>` (or name the issue key), and `rota worker gate` refuses either one (`blockedBy: best-of-unpicked`) until
 you pick:
 
 ```sh
@@ -1790,7 +1815,8 @@ size:Cosmetic, depend on none of the others, carry no `decision:*` or `needs-hum
 number at most `round.bundleMax` including the lead. The lowest issue number leads, and the tick
 output names the bundle and the shared paths. Size:Major items are never auto-bundled.
 
-The worker opens one PR with a `Closes #N` line for every issue and records proof per issue;
+The worker opens one PR with a `Closes #N` line for every issue (on Jira, Linear and It's a Plan, every
+key in the PR title) and records proof per issue;
 `rota worker done` refuses while any issue lacks its PASS row. `rota review depth` lists the
 bundle and resolves to the highest depth any of its issues needs, so review each issue's
 acceptance. The gate refuses (`blockedBy: closes`) a PR that does not close every one. A bundle
@@ -1825,7 +1851,8 @@ All three free the slot the same way: dirty paths are committed by name as
 and only then is the worktree switched to `park/<agent>`. A failed push or a rejected commit
 leaves the slot as found (exit 5), so the branch is never the only copy of the work. Each
 posts a handoff comment on the issue (branch, head, state, reason, your `--note-file`) ending
-in `<!-- rota:handoff <slot>@<round> -->`.
+in `<!-- rota:handoff <slot>@<round> -->`. Rota takes the branch only from handoffs written by its own
+account or by someone with write access.
 
 - **return** releases the claim and the in-progress label, so `candidates` lists the issue
   again; the branch stays and an open PR stays open. Run it inside the slot's worktree, or as
@@ -1875,7 +1902,8 @@ tab is gone; a slot whose worktree has uncommitted changes is left alone.
 If `.rota/workers.json` exists but does not parse, every verb that writes it refuses (`fix or remove it,
 rota will not overwrite it`) instead of starting from an empty pool. A verb that records a round event
 (`round assign`, `round transfer`, `round report`) exits non-zero when its `.rota/ledger.jsonl` row cannot
-be written, and the message says the assign, transfer or report itself did happen.
+be written, and the message says the assign, transfer or report itself did happen. Repeating a
+`round assign` that failed this way, or at the dispatch, writes the missing row.
 
 ## Adopting work another tool started
 
@@ -1963,7 +1991,8 @@ rota round summary --json
 The quota share column is how many points of headroom the account lost between assign and done,
 read from the account meter. No host reports tokens, so this is a share of the account's window,
 not a token count, and it includes whatever other slots on the same account did in that time.
-Codex slots and accounts with no meter reading show `n/a`: unknown is never printed as 0.
+Codex slots, accounts with no meter reading and slots that `rota round switch` moved in between
+show `n/a`: unknown is never printed as 0. A switched slot's row names the new account.
 On a herdr or tmux round the done reading is taken when the pane reports done (`rota worker done`,
 `worker poll` or `round wait`); under solo it is taken by `rota round report`.
 
@@ -2007,7 +2036,7 @@ After the slot outcomes, wind-down prints the same table as `rota round summary`
 closed (and `--json` adds it as `summary`). With no ledger it prints nothing extra.
 
 Run it from the orchestrator that holds the lease, with the base checked out and clean in
-the project root. It verifies the base (`test.full`) or reuses the matching pass, then parks every
+the project root. For a round started with `--base <branch>` that is the given branch. It verifies the base (`test.full`) or reuses the matching pass, then parks every
 roster slot on `park/<agent>` and releases the claims, then releases the lease. A red base
 (`verify-failed`, exit 1) keeps the lease and leaves the autopilot stopped, so it cannot assign or merge onto a red base: fix the base, then run wind-down again (a green verify ends the round once no slot retains work). A slot with uncommitted changes or commits not on
 the base is reported as `retained` and left alone (`holds-work`, exit 4) and the lease is kept; the other slots are

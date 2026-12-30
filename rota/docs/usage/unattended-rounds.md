@@ -65,7 +65,8 @@ With a statusline already set, plain `install` refuses (exit 4). `--wrap-statusl
   bar looks the same.
 - If a higher-precedence settings file than the one being written sets the statusline, it is left alone
   (`present`), because a wrapper there would never run. Install into that scope to wrap it.
-- `rota hook uninstall` removes the hooks and puts your command back.
+- `rota hook uninstall` removes the hooks and puts your command back. If you changed the statusline
+  command after the wrap, it keeps yours and drops only `rotaWrapped`.
 - The file is rewritten as two-space JSON. If it already is, the round trip is byte for byte.
 
 ### What happens at the threshold
@@ -218,7 +219,8 @@ and leaves its embedded watcher stopped; its supervised command keeps running.
   phrases `rota worker poll` already uses for LIMITED. On tmux, or if herdr refuses the subscription, it
   captures the panes every `--settle` seconds. A match counts only in the harness's own dialog region of
   the pane, the block above the input box. A limit phrase quoted in a reply, a diff or a tool listing
-  starts nothing.
+  starts nothing. If the account meter still shows headroom, the message starts nothing yet: the loop reads
+  that pane again on each pass, since the meter reading can be older than the limit.
 - **No data behind a message:** the reset time comes from the text (`resets at 3pm` reads as the next 3pm
   in your time zone, within 8 days). Otherwise it sleeps 30 minutes.
 
@@ -275,17 +277,21 @@ already working keep going. Slots fill again by themselves once an account's win
 A Claude account is cooling when its meter shows a spent window with a reset ahead (`round.accounts`). A Codex
 account is cooling while a quota window is spent with a reset ahead or the limit log holds a waiting entry for it (a
 `codex` entry in `round.accounts`). An unconfigured pool never counts as cooling, an account whose usage cannot be
-read counts as free, and only the harnesses a round may use count (`round.harnesses`, else every harness with a
+read counts as free. The cap in `round status` and at the start of a tick reads only the limit log for Codex: a spent
+window with no log entry shows first when an assign is refused. Only the harnesses a round may use count (`round.harnesses`, else every harness with a
 `round.accounts` entry).
 
 ### Resuming
 
 At the reset plus 60 seconds the loop types `limits.resumePrompt` into the pane and
-keeps watching it. A pane still limited after the prompt starts another cycle, up to 3 times
+keeps watching it. A worker slot gets the prompt wrapped and signed like a relay, so Codex and OpenCode
+workers accept it. If the slot's prompt key is missing or the delivery cannot be confirmed (a dialog is
+open, say), the entry is `failed` and raised as below. A pane still limited after the prompt starts another cycle, up to 3 times
 for one limit. Past that the entry is `failed` and the loop posts an escalation on issue
 `orchestrator.escalateIssue`, or raises a host notification when that is unset.
 
-Stop the watcher with Ctrl-C or SIGTERM. The waiting entries stay waiting, and the next watcher resumes
+Stop the watcher with Ctrl-C or SIGTERM. A resume already being sent to a slot finishes first, which can take a
+minute or more. The waiting entries stay waiting, and the next watcher resumes
 any whose reset has already passed and whose recipient still matches.
 
 A worker wait belongs to its assignment attempt, issue, terminal handle, pane, account and harness.
@@ -339,7 +345,7 @@ When the larger of the 5-hour and weekly `used_percentage` reaches `orchestrator
 hook asks for a handoff, then asks the session to run `/exit` so the supervisor can restart it under
 another account, and records which window tripped. (A context crossing differs: the process stays up and
 compacts by itself, or the hook tells the agent to ask you to `/clear` or `/compact` and run `/rota-orchestrate`.) Its retry budget is separate
-from context crossings; `orchestrator.contextGuard: off` does not disable this rule. A session with no rate-limit reading (API billing) is never asked.
+from context crossings: once it is used up, a context crossing still asks for its own handoff. `orchestrator.contextGuard: off` does not disable this rule. A session with no rate-limit reading (API billing) is never asked.
 
 ### The restart
 

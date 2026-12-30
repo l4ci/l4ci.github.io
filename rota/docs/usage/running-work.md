@@ -21,11 +21,11 @@ The orchestrator plans tasks, dispatches workers in parallel (one per task), ver
 
 **Precondition:** a clean working tree. Files that tools generate beside your work (a lockfile, a codegen output) are swept into a `chore:` commit and the run continues. Any other uncommitted change of yours stops it: commit or stash first.
 
-On the file backend, the target item's `.rota/designs/<ID>.md` and `.rota/plans/<milestone>-<ID>.md` are swept too: for `B07`, a plan is named `M01-B07.md`. Another item's plan or a slice plan remains a user change. An empty or whitespace-only design or plan file does not satisfy `rota item ready`.
+On the file backend, the target item's `.rota/designs/<ID>.md` and `.rota/plans/<milestone>-<ID>.md` are swept too: for `B07`, a plan is named `M01-B07.md`. Another item's plan or a slice plan remains a user change. The files rota's own verbs leave uncommitted are committed for you in one `chore: record backlog changes` commit: `.rota/BACKLOG.md`, `.rota/ARCHIVE.md`, `.rota/counters.json`, item detail files and milestone files. If you edited one of them by hand, that edit is in the commit too; the output lists every committed file. An empty or whitespace-only design or plan file does not satisfy `rota item ready`.
 
 **Status tracking:** registers in `.rota/status.json` at start so [`/rota-work` (no argument)](/rota/docs/usage/picking-work/) in another session knows those items are in progress.
 
-**Start in one call:** `rota work start` does the clean-tree guard, the sibling sweep, the branch name (`rota/<id>-<slug>`, or `--branch <name>`), the branch or worktree per [`work.isolation`](#isolation-branch-vs-worktree), the status registration and, on a tracker, the claim. Rerunning it changes nothing. Round workers and umbrella projects keep the step-by-step path; the verb refuses them.
+**Start in one call:** `rota work start` does the clean-tree guard, the sibling sweep, the branch name (`rota/<id>-<slug>`, or `--branch <name>`), the branch or worktree per [`work.isolation`](#isolation-branch-vs-worktree), the status registration and, on a tracker, the claim. The new branch starts at the base branch, also when another cycle's branch is checked out; to stack on a milestone, start from its `milestone/<id>` branch. When a PR landed on the remote base and your local base is only behind it, the verb fetches, fast-forwards the local base and starts there. If your local base has commits of its own, it stays the start, with a warning when the two have diverged. Offline, the verb starts from what is here. Files to sweep are committed on the base first; if they cannot move there, the verb stops and names them. On the file backend it also stops when an item is recorded only on the checked-out branch, for example one captured during a cycle whose PR is still open: land that branch and update the base first. Rerunning it changes nothing. An item that already has a branch resumes there, also after a review asked for changes or its title was edited; on a tracker it goes back to `in-progress`. On the file backend no claim says whose branch it is, so once `rota ship finish` has dropped the status entry the verb stops and prints the `rota status add` command that registers the branch again; run it, then start again. Round workers and umbrella projects keep the step-by-step path; the verb refuses them.
 
 Xcode project-definition edits (`*.xcodeproj/project.pbxproj`) stop a fresh `rota work start`, even alongside generated siblings. Commit or stash them first; the command cannot tell harmless regeneration from a meaningful project change and leaves the entire dirty tree untouched.
 
@@ -126,7 +126,9 @@ After each task, `/rota-work` checks the diff against the brief, then writes pro
 
 On the issue backend, mark acceptance after recording PASS proof and before shipping:
 `rota plan pass '#2150' AC-1 --proof '<sha>:<check>'`. Use the sha and check from
-`rota proof show 2150`, and repeat for each verified criterion. Leave unmet criteria
+`rota proof show 2150`, and repeat for each verified criterion. When the check itself
+contains quotes, put the whole value in double quotes instead:
+`--proof "<sha>:go test ./x -run 'A|B'"`. Leave unmet criteria
 unmarked and state their ids and reasons. In a round, report them with
 `worker done --outcome partial --summary-file <f>` on the summary's third line;
 `--outcome done` refuses while explicit criteria on tracker items the PR closes remain unmet.

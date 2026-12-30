@@ -36,7 +36,7 @@ Each milestone carries one of four statuses:
 
 Multiple milestones can be `active` simultaneously when their dependencies allow. [`/rota-work` (no argument)](/rota/docs/usage/picking-work/) prefers items tagged to active milestones within each priority and size band, so the active set scopes work without being a hard wall. P0 bugs always jump the queue regardless of milestone, and general-backlog items without a tag still surface.
 
-When an active milestone has no open items remaining, `/rota-work` (no argument) surfaces an empty-active notice so you know the milestone is ready to close. Run `rota milestone status <MID> --to shipped` to flip its status, which immediately unblocks any milestone that listed it as a dependency. Shipping is refused (exit 4, nothing changes) while the milestone has open items or unticked `- [ ]` criteria in its body; the failure lists them, `rota milestone check <MID>` shows the breakdown, and `--force` ships anyway.
+When an active milestone has no open items remaining, `/rota-work` (no argument) surfaces an empty-active notice so you know the milestone is ready to close. If it has a [milestone branch](#milestone-branches), merge that into the base first, normally with [`/rota-release`](/rota/docs/usage/review-and-ship/#releasing-a-milestone). Then run `rota milestone status <MID> --to shipped` to flip its status, which immediately unblocks any milestone that listed it as a dependency. Shipping is refused (exit 4, nothing changes) while the milestone has open items or unticked `- [ ]` criteria in its body; the failure lists them, `rota milestone check <MID>` shows the breakdown, and `--force` ships anyway.
 
 `rota milestone put <MID> --body-file <path>` replaces the plan while preserving its current status on both file and tracker backends. Use `rota milestone status` for lifecycle changes; putting `status: shipped` in the body does not ship a milestone. Plan text uses LF line endings and one trailing newline, as returned by `rota milestone show <MID>`.
 
@@ -46,7 +46,7 @@ Use `archived` for milestones you are intentionally dropping, not for ones that 
 
 ## Milestone branches
 
-On a project with an `origin` remote, each active milestone has its own branch, `milestone/<id>`, where its work collects until the milestone ships. `rota milestone status <MID> --to active` cuts it from the base branch and pushes it, and `--to shipped` deletes it. When the branch exists on origin, `--to archived --branch keep|delete` renames it to `archive/milestone/<id>` or removes it, and `--to planned` deletes it unless it holds commits not on the base.
+On a project with an `origin` remote, each active milestone has its own branch, `milestone/<id>`, where its work collects until the milestone ships. `rota milestone status <MID> --to active` cuts it from the base branch and pushes it, and `--to shipped` deletes it. Shipping is refused (exit 4) while the branch holds commits that are not on the base. `--force` ships anyway and lists the commits that the deletion drops (the newest ten, then a count); a squash-merged branch needs it, because its own commits never reach the base. When the branch exists on origin, `--to archived --branch keep|delete` renames it to `archive/milestone/<id>` or removes it, and `--to planned` deletes it unless it holds commits not on the base.
 
 In a [round](/rota/docs/usage/parallel-rounds/), the milestone's issues go to that branch:
 
@@ -56,7 +56,7 @@ In a [round](/rota/docs/usage/parallel-rounds/), the milestone's issues go to th
 
 Land milestone PRs with `rota worker gate <PR> --base milestone/<id>` or `rota worker train <PRs> --base milestone/<id>`. A train on a milestone base first merges the project base into the milestone and tests the result with the members. It pushes that sync merge only when the train passes, and a conflict stops the train with nothing pushed.
 
-After a PR merges into `milestone/<id>`, rota labels its linked issues `on-milestone/<id>` and closes them, since GitHub only auto-closes on the default branch. Closed issues leave the candidate list and satisfy dependencies for the milestone's remaining issues. A partial slice stays open until its final slice merges. If labelling or closing fails, the landed PR still passes with a warning that names the manual label and close commands. The failed issue keeps its claim; each successfully closed issue releases its claim labels independently.
+After a PR merges into `milestone/<id>`, rota labels its linked issues `on-milestone/<id>` and closes them, since GitHub only auto-closes on the default branch. Closed issues leave the candidate list and satisfy dependencies for the milestone's remaining issues. A partial slice stays open until its final slice merges. `rota ship pr-merge` does the same, but has no `--final-slice`: remove the `partial-slice` label before the final slice merges. If labelling or closing fails, the gate still passes the landed PR with a warning that names the manual label and close commands; `rota ship pr-merge` exits 1 and names them in its hint. An issue the gate could not label or close keeps its claim; each successfully closed issue releases its claim labels independently.
 
 ## Breaking a milestone into issues
 
@@ -100,7 +100,7 @@ Milestone bodies written before this shape say `## Acceptance criteria`. `rota m
 `/rota-plan` writes an agreed implementation note for a milestone slice or a single backlog item before [`/rota-work`](/rota/docs/usage/running-work/) runs. On the file backend the plan lives at:
 
 - `.rota/plans/M01-S01.md` for a slice of milestone work
-- `.rota/plans/M01-B07.md` for a single item that warrants its own plan (a milestone tag is optional; the key is the item ID as given)
+- `.rota/plans/M01-B07.md` for a single item that warrants its own plan (the item needs a milestone tag; without one, `/rota-plan` offers `/rota-work` or a tag instead)
 
 With `research.packageCheck` set to `true` (default `false`, see [configuration](/rota/docs/usage/configuration/#researchpackagecheck)), `/rota-plan` also checks each new package it would recommend against its registry, which **makes network calls**. A `missing` package is dropped; a `suspect` one is listed with its reason and enters the plan only after you say yes.
 
@@ -129,7 +129,7 @@ If that harness is not installed or the run fails, `/rota-plan` runs the same-ha
 
 When two levels fit, the lower one wins. A round worker never stops on the level: the issue's acceptance criteria are its spec.
 
-On the [issue backend](/rota/docs/usage/issue-backend/) an item plan is a note on the item's issue, and a slice plan lives on the milestone's tracking issue. An item key is the issue number (`#42` or `42`) or, on a tracker with keys such as Jira or Linear, the key itself (`PROJ-123`); `rota plan check`, `rota plan pass` and design notes read it the same way.
+On the [issue backend](/rota/docs/usage/issue-backend/) an item plan is a note on the item's issue, and a slice plan lives on the milestone's tracking issue. An item key is the issue number (`#42` or `42`) or, on a tracker with keys such as Jira or Linear, the key itself (`PROJ-123`). In an umbrella, `web:42` names item 42 of the sub-repo `web`. `rota plan check`, `rota plan pass` and design notes read it the same way.
 
 Each plan contains: goal in one sentence, approach in 3 to 6 sentences, tasks with observable behaviors and verify steps, named assumptions, and open questions. Tasks must fit one execution window. If they don't, split the plan. Every task requires a verify step; a task without one is not well-defined. In a plan with two or more tasks, the first is the tracer: the thinnest end-to-end path through every layer the change touches. It runs alone as the first wave. If its verify fails or its RED run does not turn green, `/rota-work` dispatches no other task and reports the failure; a round worker stops with `ROTA-BLOCKED`.
 
